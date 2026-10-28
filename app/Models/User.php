@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property int $id
@@ -35,8 +38,19 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
-    protected function casts(): array
-    {
+    public function settings(): HasOne{
+        return $this->hasOne(UserSetting::class);
+    }
+
+    public function inventory(): BelongsToMany{
+        return $this->belongsToMany(Item::class, 'user_inventory')->withPivot('quantity', 'equipped', 'acquired_at');
+    }
+
+    public function matchHistory(): HasMany{
+        return $this->hasMany(MatchHistory::class)->latest('played_at');
+    }
+
+    protected function casts(): array{
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',

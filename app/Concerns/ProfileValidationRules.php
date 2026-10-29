@@ -21,6 +21,20 @@ trait ProfileValidationRules
         ];
     }
 
+    protected function usernameRules(?int $userId = null): array
+    {
+        return [
+            'required',
+            'string',
+            'min:3',
+            'max:20',
+            'alpha_dash:ascii',
+            $userId === null
+                ? Rule::unique(User::class)
+                : Rule::unique(User::class)->ignore($userId),
+        ];
+    }
+
     /**
      * Get the validation rules used to validate user names.
      *

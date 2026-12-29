@@ -112,3 +112,10 @@ MIT License - see LICENSE file
 
 Made by Nathaniel Coronacion
 
+
+
+## Local setup (XAMPP)
+1. Copy backend/.env.example to backend/.env and set JWT_SECRET (php -r "echo bin2hex(random_bytes(32));").
+2. Fresh database: import config/db.sql. Existing database: run config/migrations/001_pvp_turn_economy.sql (MariaDB).
+3. Open http://localhost/verdant-siege/frontend/login.html
+

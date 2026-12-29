@@ -1,38 +1,50 @@
 <?php
 /**
- * Verdant Siege — Game API
+ * Verdant Siege — Game API (turn-based PvP, server-authoritative)
  * ─────────────────────────────────────────────────────────────
- * Handles all in-game actions and real-time state sync via SSE.
- *
  * Actions:
- *   POST init         → load match from matchmaking, init board in DB
- *   POST place_unit   → validate + write unit to game_units
- *   POST end_turn     → run combat, advance zombies, switch turn
- *   POST surrender    → end match, write winner
- *   GET  state        → full board snapshot (reconnect / initial load)
- *   GET  stream       → SSE stream — pushes state changes to both players
+ *   POST init        → join the match, get full state + unit catalog
+ *   POST place_unit  → validate (side, zone, cost, allowance) and place a unit
+ *   POST end_turn    → run combat/movement for the side, hand the turn over
+ *   POST surrender   → forfeit
+ *   GET  state       → snapshot (also usable as a polling fallback)
+ *   GET  stream      → SSE stream, pushes a snapshot whenever the match changes
  *
- * Auth: every request must include Authorization: Bearer <token>
- *       OR ?token=<jwt> as query param (same fallback as Auth.php)
- *
- * Real-time strategy:
- *   - No WebSockets needed. SSE holds a GET connection open.
- *   - On each POST action, PHP writes a "tick" file to cache/game/
- *   - The SSE loop polls that file every 500ms and pushes if changed
- *   - Both players' SSE connections pick up the change simultaneously
+ * Rules:
+ *   - Plants place in columns 0–3, zombies in 5–8.
+ *   - Plants pay sun (income: sunflowers, at the end of the plant turn).
+ *   - Zombies pay brain (+2 every zombie turn). ONLY the zombie player spawns
+ *     zombies; each wave has a deploy allowance (WAVE_BASE + wave).
+ *   - A wave is cleared once its allowance is deployed and no zombie is alive.
+ *   - Turn timer is enforced here; 3 consecutive missed turns = forfeit.
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/../utils/Database.php';
+require_once __DIR__ . '/../utils/UnitCatalog.php';
 require_once __DIR__ . '/../service/AuthService.php';
 
 // ── CONFIG ────────────────────────────────────────────────────
-const GAME_CACHE_DIR = __DIR__ . '/../cache/game/';
-const SSE_TIMEOUT    = 55;    // seconds before SSE reconnects (keep < Apache timeout)
-const SSE_POLL_MS    = 500;   // milliseconds between tick file checks
-const TURN_TIME      = 30;    // seconds per turn
+const GAME_CACHE_DIR   = __DIR__ . '/../cache/game/';
+const QUEUE_CACHE_DIR  = __DIR__ . '/../cache/queue/';
+const SSE_TIMEOUT      = 55;   // seconds before the stream asks the client to reconnect
+const SSE_POLL_MS      = 500;  // tick-file check interval
+const TURN_TIME        = 30;   // seconds per turn
+const TURN_GRACE       = 3;    // network slack before a timeout is applied
+const FIRST_TURN_BONUS = 30;   // extra seconds on turn 1 (both boards must load)
+const MAX_TIMEOUTS     = 3;    // consecutive missed turns before forfeit
+const ROWS             = 5;
+const COLS             = 9;
+const PLANT_MAX_COL    = 3;
+const ZOMBIE_MIN_COL   = 5;
+const START_SUN        = 150;
+const START_BRAIN      = 5;
+const BRAIN_REGEN      = 2;
+const MAX_SUN          = 999;
+const MAX_BRAIN        = 99;
+const WAVE_BASE        = 2;    // wave N allows WAVE_BASE + N zombie deployments
 
 // ── BOOTSTRAP ─────────────────────────────────────────────────
 if (!is_dir(GAME_CACHE_DIR)) mkdir(GAME_CACHE_DIR, 0755, true);
@@ -40,7 +52,6 @@ if (!is_dir(GAME_CACHE_DIR)) mkdir(GAME_CACHE_DIR, 0755, true);
 $db          = Database::getInstance()->getConnection();
 $authService = new AuthService($db);
 
-// Auth — every request needs a valid token
 $token = AuthService::extractToken();
 if (!$token) respond(401, ['error' => 'No token provided']);
 
@@ -50,7 +61,6 @@ try {
     respond(401, ['error' => 'Invalid or expired token']);
 }
 
-// Read body once
 $body   = jsonBody();
 $action = $_GET['action'] ?? $_POST['action'] ?? $body['action'] ?? '';
 
@@ -65,6 +75,7 @@ try {
         default      => respond(400, ['error' => "Unknown action: {$action}"])
     };
 } catch (Throwable $e) {
+    if ($db->inTransaction()) $db->rollBack();
     respond(500, ['error' => 'Server error', 'detail' => $e->getMessage()]);
 }
 
@@ -73,303 +84,242 @@ try {
 // ACTIONS
 // ═════════════════════════════════════════════════════════════
 
-/**
- * POST init
- * Body: { match_id }
- * Called once by each player when board.html loads.
- * Loads the match record, determines the player's side,
- * and initialises game_units if not already done.
- */
 function actionInit(array $body, array $player, PDO $db): void
 {
-    $matchId = sanitize($body['match_id'] ?? $_GET['match_id'] ?? '');
+    $matchId = cleanId($body['match_id'] ?? $_GET['match_id'] ?? '');
     if (!$matchId) respond(400, ['error' => 'Missing match_id']);
 
     $game = getGame($matchId, $db);
     if (!$game) respond(404, ['error' => 'Match not found']);
 
-    $userId = (int) $player['user_id'];
-    $side   = determineSide($game, $userId);
+    $side = determineSide($game, (int)$player['user_id']);
     if (!$side) respond(403, ['error' => 'You are not a player in this match']);
 
-    // Mark game as active if still pending
-    if ($game['status'] === 'pending') {
-        $db->prepare("UPDATE games SET status='active', started_at=NOW() WHERE match_uuid=?")
-           ->execute([$matchId]);
-    }
+    maybeTimeout($matchId, $db);
 
-    // Return full game state for this player
-    $units = getUnits((int)$game['id'], $db);
-
-    respond(200, [
-        'success'      => true,
-        'match_id'     => $matchId,
-        'game_id'      => $game['id'],
-        'side'         => $side,
-        'current_turn' => $game['current_turn'],
-        'wave'         => $game['current_wave'],
-        'mode'         => $game['mode'],
-        'plant_player' => ['user_id' => $game['plant_player_id'], 'username' => $game['plant_username']],
-        'zombie_player'=> ['user_id' => $game['zombie_player_id'],'username' => $game['zombie_username']],
-        'units'        => $units,
-    ]);
+    $payload = buildStatePayload((int)$game['id'], $matchId, $side, $db);
+    respond(200, array_merge($payload, [
+        'success'       => true,
+        'game_id'       => (int)$game['id'],
+        'side'          => $side,
+        'mode'          => $game['mode'],
+        'plant_player'  => ['user_id' => $game['plant_player_id'],  'username' => $game['plant_username']],
+        'zombie_player' => ['user_id' => $game['zombie_player_id'], 'username' => $game['zombie_username']],
+        'catalog'       => UnitCatalog::all(),   // client syncs costs/stats from here
+    ]));
 }
 
-
-/**
- * POST place_unit
- * Body: { match_id, unit_key, row, col }
- */
+/** POST place_unit — Body: { match_id, unit_key, row, col } */
 function actionPlaceUnit(array $body, array $player, PDO $db): void
 {
-    $matchId = sanitize($body['match_id'] ?? '');
-    $unitKey = sanitize($body['unit_key'] ?? '');
-    $row     = intval($body['row'] ?? -1);
-    $col     = intval($body['col'] ?? -1);
+    $matchId = cleanId($body['match_id'] ?? '');
+    $unitKey = cleanKey($body['unit_key'] ?? '');
+    $row     = isset($body['row']) ? (int)$body['row'] : -1;
+    $col     = isset($body['col']) ? (int)$body['col'] : -1;
 
-    if (!$matchId || !$unitKey || $row < 0 || $col < 0) {
-        respond(400, ['error' => 'Missing match_id, unit_key, row, or col']);
+    if (!$matchId || !$unitKey) respond(400, ['error' => 'Missing match_id or unit_key']);
+    if ($row < 0 || $row >= ROWS || $col < 0 || $col >= COLS) respond(400, ['error' => 'Cell is off the board']);
+
+    $stats = UnitCatalog::get($unitKey);
+    if (!$stats) respond(400, ['error' => "Unknown unit: {$unitKey}"]);
+
+    $db->beginTransaction();
+    $game = lockGame($matchId, $db);
+    if (!$game) fail($db, 404, 'Match not found');
+    if ($game['status'] !== 'active') fail($db, 400, 'Game is not active');
+
+    $side = determineSide($game, (int)$player['user_id']);
+    if (!$side) fail($db, 403, 'Not your game');
+
+    if (timeoutDue($game)) {
+        applyTimeout($game, $db);
+        $db->commit();
+        pushTick($matchId);
+        respond(400, ['error' => 'Your turn timed out']);
     }
 
-    $game   = getGame($matchId, $db);
-    if (!$game) respond(404, ['error' => 'Match not found']);
-    if ($game['status'] !== 'active') respond(400, ['error' => 'Game is not active']);
+    if ($game['current_turn'] !== $side) fail($db, 400, "Not your turn — waiting for {$game['current_turn']} player");
+    if ($stats['side'] !== $side)        fail($db, 400, "You are playing {$side} and cannot place {$unitKey}");
 
-    $userId = (int) $player['user_id'];
-    $side   = determineSide($game, $userId);
-    if (!$side) respond(403, ['error' => 'Not your game']);
+    if ($side === 'plants'  && $col > PLANT_MAX_COL)  fail($db, 400, 'Plants go in columns 0–3');
+    if ($side === 'zombies' && $col < ZOMBIE_MIN_COL) fail($db, 400, 'Zombies go in columns 5–8');
 
-    // Turn check
-    if ($game['current_turn'] !== $side) {
-        respond(400, ['error' => "Not your turn — waiting for {$game['current_turn']} player"]);
+    // Economy
+    $cost = (int)$stats['cost'];
+    if ($side === 'plants') {
+        if ((int)$game['plant_sun'] < $cost) fail($db, 400, 'Not enough sun');
+    } else {
+        if ((int)$game['zombie_brain'] < $cost) fail($db, 400, 'Not enough brain');
+        $quota = waveQuota((int)$game['current_wave']);
+        if ((int)$game['wave_deployed'] >= $quota) fail($db, 400, "Wave {$game['current_wave']} allowance used ({$quota}/{$quota})");
     }
 
-    // Zone check
-    if ($side === 'plants'  && $col > 3) respond(400, ['error' => 'Plants go in columns 0–3']);
-    if ($side === 'zombies' && $col < 5) respond(400, ['error' => 'Zombies go in columns 5–8']);
+    // Cell occupied? (dead units are deleted, so any row means occupied)
+    $occ = $db->prepare("SELECT id FROM game_units WHERE game_id=? AND row_pos=? AND col_pos=?");
+    $occ->execute([(int)$game['id'], $row, $col]);
+    if ($occ->fetch()) fail($db, 400, 'Cell already occupied');
 
-    // Cell occupied check
-    $occupied = $db->prepare("
-        SELECT id FROM game_units
-        WHERE game_id=? AND row_pos=? AND col_pos=? AND is_alive=1
-    ");
-    $occupied->execute([(int)$game['id'], $row, $col]);
-    if ($occupied->fetch()) respond(400, ['error' => 'Cell already occupied']);
-
-    // Get unit stats
-    $unitStats = getUnitStats($unitKey);
-    if (!$unitStats) respond(400, ['error' => "Unknown unit: {$unitKey}"]);
-
-    // Insert unit
     $db->prepare("
         INSERT INTO game_units (game_id, unit_key, side, row_pos, col_pos, hp, max_hp, placed_at_turn)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ")->execute([
-        (int)$game['id'], $unitKey, $side, $row, $col,
-        $unitStats['hp'], $unitStats['hp'], $game['turn_number']
-    ]);
+    ")->execute([(int)$game['id'], $unitKey, $side, $row, $col, $stats['hp'], $stats['hp'], (int)$game['turn_number']]);
 
-    // Log action
-    logAction((int)$game['id'], $game['turn_number'], 'place_unit', $side, [
-        'unit_key' => $unitKey, 'row' => $row, 'col' => $col
-    ], $db);
+    if ($side === 'plants') {
+        $db->prepare("UPDATE games SET plant_sun = plant_sun - ? WHERE id=?")->execute([$cost, $game['id']]);
+    } else {
+        $db->prepare("UPDATE games SET zombie_brain = zombie_brain - ?, wave_deployed = wave_deployed + 1 WHERE id=?")
+           ->execute([$cost, $game['id']]);
+    }
 
-    // Push state update to SSE clients
-    pushTick($matchId, (int)$game['id'], $db);
+    logAction((int)$game['id'], (int)$game['turn_number'], 'place_unit', $side,
+        ['unit_key' => $unitKey, 'row' => $row, 'col' => $col, 'cost' => $cost], $db);
 
-    respond(200, [
-        'success' => true,
-        'unit'    => ['unit_key' => $unitKey, 'row' => $row, 'col' => $col, 'side' => $side],
-        'units'   => getUnits((int)$game['id'], $db),
-    ]);
+    $db->commit();
+    pushTick($matchId);
+
+    $payload = buildStatePayload((int)$game['id'], $matchId, $side, $db);
+    respond(200, array_merge($payload, ['success' => true]));
 }
 
-
-/**
- * POST end_turn
- * Body: { match_id }
- * Runs combat phase, advances zombies, switches turn.
- */
+/** POST end_turn — Body: { match_id } */
 function actionEndTurn(array $body, array $player, PDO $db): void
 {
-    $matchId = sanitize($body['match_id'] ?? '');
+    $matchId = cleanId($body['match_id'] ?? '');
     if (!$matchId) respond(400, ['error' => 'Missing match_id']);
 
-    $game   = getGame($matchId, $db);
-    if (!$game) respond(404, ['error' => 'Match not found']);
-    if ($game['status'] !== 'active') respond(400, ['error' => 'Game not active']);
+    $db->beginTransaction();
+    $game = lockGame($matchId, $db);
+    if (!$game) fail($db, 404, 'Match not found');
+    if ($game['status'] !== 'active') fail($db, 400, 'Game not active');
 
-    $userId = (int) $player['user_id'];
-    $side   = determineSide($game, $userId);
-    if ($game['current_turn'] !== $side) {
-        respond(400, ['error' => 'Not your turn']);
+    $side = determineSide($game, (int)$player['user_id']);
+    if (!$side) fail($db, 403, 'Not your game');
+
+    if (timeoutDue($game)) {
+        applyTimeout($game, $db);
+        $db->commit();
+        pushTick($matchId);
+        respond(400, ['error' => 'Your turn timed out']);
     }
+    if ($game['current_turn'] !== $side) fail($db, 400, 'Not your turn');
 
-    $combatLog = [];
+    // Acting manually clears the missed-turn counter
+    $col = $side === 'plants' ? 'plant_timeouts' : 'zombie_timeouts';
+    $db->prepare("UPDATE games SET {$col}=0 WHERE id=?")->execute([$game['id']]);
 
-    // ── 1. Plants attack zombies ──────────────────────────
-    if ($side === 'plants') {
-        $combatLog = runPlantAttacks((int)$game['id'], $db);
+    $result = advanceTurn($game, $side, $db);
+    logAction((int)$game['id'], (int)$game['turn_number'], 'end_turn', $side, ['combat_log' => $result['combat_log']], $db);
 
-        // Sunflower income
-        $sunIncome = countSunflowers((int)$game['id'], $db) * 25;
+    $db->commit();
+    pushTick($matchId);
 
-        // Switch to zombie turn
-        $db->prepare("
-            UPDATE games SET current_turn='zombies', turn_number=turn_number+1 WHERE id=?
-        ")->execute([$game['id']]);
-
-    } else {
-        // ── 2. Zombies attack + move ──────────────────────
-        $combatLog = runZombiePhase((int)$game['id'], $db);
-
-        // Check base damage → game over
-        $baseHp = getBaseHp((int)$game['id'], $db);
-        if ($baseHp <= 0) {
-            endGame((int)$game['id'], $matchId, 'zombies', $db);
-            pushTick($matchId, (int)$game['id'], $db);
-            respond(200, ['success' => true, 'game_over' => true, 'winner' => 'zombies', 'combat_log' => $combatLog]);
-        }
-
-        // Check wave clear
-        $zombiesLeft = countAliveZombies((int)$game['id'], $db);
-        if ($zombiesLeft === 0) {
-            $newWave = $game['current_wave'] + 1;
-            if ($newWave > $game['max_waves']) {
-                endGame((int)$game['id'], $matchId, 'plants', $db);
-                pushTick($matchId, (int)$game['id'], $db);
-                respond(200, ['success' => true, 'game_over' => true, 'winner' => 'plants', 'combat_log' => $combatLog]);
-            }
-            $db->prepare("UPDATE games SET current_wave=? WHERE id=?")->execute([$newWave, $game['id']]);
-            spawnWave((int)$game['id'], $newWave, $db);
-        }
-
-        // Switch back to plant turn
-        $db->prepare("
-            UPDATE games SET current_turn='plants', turn_number=turn_number+1 WHERE id=?
-        ")->execute([$game['id']]);
-    }
-
-    logAction((int)$game['id'], (int)$game['turn_number'], 'end_turn', $side, ['combat_log' => $combatLog], $db);
-    pushTick($matchId, (int)$game['id'], $db);
-
-    respond(200, [
+    $payload = buildStatePayload((int)$game['id'], $matchId, $side, $db);
+    respond(200, array_merge($payload, [
         'success'    => true,
-        'combat_log' => $combatLog,
-        'units'      => getUnits((int)$game['id'], $db),
-        'game_state' => getGameMeta((int)$game['id'], $db),
-    ]);
+        'game_over'  => $result['game_over'],
+        'winner'     => $result['winner'],
+        'combat_log' => $result['combat_log'],
+        'game_state' => $payload,
+    ]));
 }
 
-
-/**
- * POST surrender
- * Body: { match_id }
- */
+/** POST surrender — Body: { match_id } */
 function actionSurrender(array $body, array $player, PDO $db): void
 {
-    $matchId = sanitize($body['match_id'] ?? '');
+    $matchId = cleanId($body['match_id'] ?? '');
     if (!$matchId) respond(400, ['error' => 'Missing match_id']);
 
-    $game   = getGame($matchId, $db);
-    if (!$game) respond(404, ['error' => 'Match not found']);
+    $db->beginTransaction();
+    $game = lockGame($matchId, $db);
+    if (!$game) fail($db, 404, 'Match not found');
+    if ($game['status'] !== 'active') fail($db, 400, 'Game not active');
 
-    $userId = (int) $player['user_id'];
-    $side   = determineSide($game, $userId);
+    $side = determineSide($game, (int)$player['user_id']);
+    if (!$side) fail($db, 403, 'Not your game');
+
     $winner = $side === 'plants' ? 'zombies' : 'plants';
-
     logAction((int)$game['id'], (int)$game['turn_number'], 'surrender', $side, [], $db);
     endGame((int)$game['id'], $matchId, $winner, $db);
-    pushTick($matchId, (int)$game['id'], $db);
 
+    $db->commit();
+    pushTick($matchId);
     respond(200, ['success' => true, 'winner' => $winner]);
 }
 
-
-/**
- * GET state
- * Returns full board snapshot for reconnect.
- * Params: match_id
- */
+/** GET state — snapshot. Doubles as the polling fallback when SSE is unavailable. */
 function actionState(array $player, PDO $db): void
 {
-    $matchId = sanitize($_GET['match_id'] ?? '');
+    $matchId = cleanId($_GET['match_id'] ?? '');
     if (!$matchId) respond(400, ['error' => 'Missing match_id']);
 
     $game = getGame($matchId, $db);
     if (!$game) respond(404, ['error' => 'Match not found']);
 
-    $userId = (int) $player['user_id'];
-    $side   = determineSide($game, $userId);
+    $side = determineSide($game, (int)$player['user_id']);
+    if (!$side) respond(403, ['error' => 'Not your game']);
 
-    respond(200, [
-        'success'      => true,
-        'match_id'     => $matchId,
-        'side'         => $side,
-        'current_turn' => $game['current_turn'],
-        'wave'         => $game['current_wave'],
-        'status'       => $game['status'],
-        'winner'       => $game['winner_side'],
-        'base_hp'      => getBaseHp((int)$game['id'], $db),
-        'units'        => getUnits((int)$game['id'], $db),
-        'game_meta'    => getGameMeta((int)$game['id'], $db),
-    ]);
+    maybeTimeout($matchId, $db);
+
+    $payload = buildStatePayload((int)$game['id'], $matchId, $side, $db);
+    respond(200, array_merge($payload, ['success' => true, 'side' => $side]));
 }
 
-
-/**
- * GET stream
- * Server-Sent Events — holds connection, pushes board state on change.
- * Params: match_id
- */
+/** GET stream — Server-Sent Events. */
 function actionStream(array $player, PDO $db): void
 {
-    $matchId = sanitize($_GET['match_id'] ?? '');
+    $matchId = cleanId($_GET['match_id'] ?? '');
 
-    // Set SSE headers FIRST before anything else
     header('Content-Type: text/event-stream');
     header('Cache-Control: no-cache');
     header('X-Accel-Buffering: no');
-    @ob_end_clean();
+    while (ob_get_level() > 0) @ob_end_clean();
 
-    if (!$matchId) {
-        echo "event: error\ndata: " . json_encode(['error' => 'Missing match_id']) . "\n\n";
-        flush(); exit();
-    }
-
-    $game = getGame($matchId, $db);
-    if (!$game) {
-        echo "event: error\ndata: " . json_encode(['error' => 'Match not found']) . "\n\n";
-        flush(); exit();
+    $game = $matchId ? getGame($matchId, $db) : null;
+    $side = $game ? determineSide($game, (int)$player['user_id']) : null;
+    if (!$game || !$side) {
+        sendSSE('error', ['error' => 'Match not found or not yours']);
+        exit();
     }
 
     set_time_limit(SSE_TIMEOUT + 5);
+    $gameId    = (int)$game['id'];
+    $tickFile  = tickFile($matchId);
+    $lastTick  = '';
+    $started   = time();
+    $lastCheck = 0;
+    $lastPing  = $started;
 
-    $tickFile = tickFile($matchId);
-    $lastTick = '';
-    $started  = time();
-
-    $state = buildStatePayload((int)$game['id'], $matchId, $db);
+    $state = buildStatePayload($gameId, $matchId, $side, $db);
     sendSSE('state', $state);
+    if ($state['status'] === 'completed') exit();
 
     while (true) {
         if (connection_aborted()) break;
+        $now = time();
 
+        clearstatcache(true, $tickFile);
         if (file_exists($tickFile)) {
-            $tick = file_get_contents($tickFile);
+            $tick = (string)file_get_contents($tickFile);
             if ($tick !== $lastTick) {
                 $lastTick = $tick;
-                $game     = getGame($matchId, $db);
-                $state    = buildStatePayload((int)$game['id'], $matchId, $db);
+                $state = buildStatePayload($gameId, $matchId, $side, $db);
                 sendSSE('state', $state);
+                if ($state['status'] === 'completed') break;
             }
         }
 
-        if ((time() - $started) % 15 === 0) {
-            sendSSE('ping', ['t' => time()]);
+        // Every 2s make sure a stalled turn gets timed out (any connected player triggers it)
+        if ($now - $lastCheck >= 2) {
+            $lastCheck = $now;
+            maybeTimeout($matchId, $db);
         }
 
-        if (time() - $started >= SSE_TIMEOUT) {
+        if ($now - $lastPing >= 15) {
+            $lastPing = $now;
+            sendSSE('ping', ['t' => $now]);
+        }
+
+        if ($now - $started >= SSE_TIMEOUT) {
             sendSSE('reconnect', ['reason' => 'timeout']);
             break;
         }
@@ -381,156 +331,272 @@ function actionStream(array $player, PDO $db): void
 
 
 // ═════════════════════════════════════════════════════════════
-// COMBAT ENGINE
+// TURN FLOW
 // ═════════════════════════════════════════════════════════════
+
+/**
+ * Finish the current side's turn. MUST be called inside a transaction
+ * holding the game row lock. Returns ['game_over','winner','combat_log'].
+ */
+function advanceTurn(array $game, string $side, PDO $db): array
+{
+    $gameId = (int)$game['id'];
+    $matchId = (string)$game['match_uuid'];
+
+    if ($side === 'plants') {
+        $log    = runPlantAttacks($gameId, $db);
+        $income = sunIncome($gameId, $db);
+
+        $db->prepare("
+            UPDATE games
+               SET current_turn='zombies', turn_number=turn_number+1,
+                   plant_sun = LEAST(?, plant_sun + ?), turn_started_at=NOW()
+             WHERE id=?
+        ")->execute([MAX_SUN, $income, $gameId]);
+
+        if ($income > 0) $log[] = ['type' => 'sun_income', 'amount' => $income];
+        return ['game_over' => false, 'winner' => null, 'combat_log' => $log];
+    }
+
+    // Zombie turn: attack + march
+    $log = runZombiePhase($gameId, $db);
+
+    if (getBaseHp($gameId, $db) <= 0) {
+        endGame($gameId, $matchId, 'zombies', $db);
+        return ['game_over' => true, 'winner' => 'zombies', 'combat_log' => $log];
+    }
+
+    // Wave cleared = allowance fully deployed AND nothing left alive
+    $fresh = fetchGameById($gameId, $db);
+    $wave  = (int)$fresh['current_wave'];
+    if ((int)$fresh['wave_deployed'] >= waveQuota($wave) && countAliveZombies($gameId, $db) === 0) {
+        if ($wave >= (int)$fresh['max_waves']) {
+            endGame($gameId, $matchId, 'plants', $db);
+            return ['game_over' => true, 'winner' => 'plants', 'combat_log' => $log];
+        }
+        $db->prepare("UPDATE games SET current_wave=current_wave+1, wave_deployed=0 WHERE id=?")->execute([$gameId]);
+        $log[] = ['type' => 'wave_cleared', 'wave' => $wave];
+    }
+
+    $db->prepare("
+        UPDATE games
+           SET current_turn='plants', turn_number=turn_number+1,
+               zombie_brain = LEAST(?, zombie_brain + ?), turn_started_at=NOW()
+         WHERE id=?
+    ")->execute([MAX_BRAIN, BRAIN_REGEN, $gameId]);
+
+    return ['game_over' => false, 'winner' => null, 'combat_log' => $log];
+}
+
+function timeoutDue(array $game): bool
+{
+    if ($game['status'] !== 'active') return false;
+    $limit = TURN_TIME + TURN_GRACE + ((int)$game['turn_number'] === 1 ? FIRST_TURN_BONUS : 0);
+    return (int)($game['turn_elapsed'] ?? 0) > $limit;
+}
+
+/** Auto-end the stalled side's turn (inside a locked transaction). */
+function applyTimeout(array $game, PDO $db): void
+{
+    $side    = (string)$game['current_turn'];
+    $col     = $side === 'plants' ? 'plant_timeouts' : 'zombie_timeouts';
+    $missed  = (int)$game[$col] + 1;
+    $gameId  = (int)$game['id'];
+    $matchId = (string)$game['match_uuid'];
+
+    $db->prepare("UPDATE games SET {$col}=? WHERE id=?")->execute([$missed, $gameId]);
+    logAction($gameId, (int)$game['turn_number'], 'end_turn', $side, ['auto' => true, 'missed' => $missed], $db);
+
+    if ($missed >= MAX_TIMEOUTS) {
+        logAction($gameId, (int)$game['turn_number'], 'surrender', $side, ['reason' => 'timeouts'], $db);
+        endGame($gameId, $matchId, $side === 'plants' ? 'zombies' : 'plants', $db);
+        return;
+    }
+    advanceTurn($game, $side, $db);
+}
+
+/** Called by stream/state/init: time out a stalled turn if one is due. */
+function maybeTimeout(string $matchId, PDO $db): void
+{
+    $game = getGame($matchId, $db);
+    if (!$game || !timeoutDue($game)) return;
+
+    $db->beginTransaction();
+    $locked = lockGame($matchId, $db);          // re-check under lock
+    if ($locked && timeoutDue($locked)) {
+        applyTimeout($locked, $db);
+        $db->commit();
+        pushTick($matchId);
+    } else {
+        $db->rollBack();
+    }
+}
+
+
+// ═════════════════════════════════════════════════════════════
+// COMBAT
+// ═════════════════════════════════════════════════════════════
+
+function buildGrid(array $units): array
+{
+    $grid = [];
+    foreach ($units as $u) {
+        $u['row_pos'] = (int)$u['row_pos'];
+        $u['col_pos'] = (int)$u['col_pos'];
+        $u['hp']      = (int)$u['hp'];
+        $grid[$u['row_pos']][$u['col_pos']] = $u;
+    }
+    return $grid;
+}
+
+/** Apply damage; dead units are DELETED so their cell is free again. Returns [hp_left, killed]. */
+function hurtUnit(array &$grid, array $unit, int $dmg, PDO $db): array
+{
+    $r  = $unit['row_pos'];
+    $c  = $unit['col_pos'];
+    $hp = $grid[$r][$c]['hp'] - $dmg;
+
+    if ($hp <= 0) {
+        $db->prepare("DELETE FROM game_units WHERE id=?")->execute([$unit['id']]);
+        unset($grid[$r][$c]);
+        return [0, true];
+    }
+    $db->prepare("UPDATE game_units SET hp=? WHERE id=?")->execute([$hp, $unit['id']]);
+    $grid[$r][$c]['hp'] = $hp;
+    return [$hp, false];
+}
 
 function runPlantAttacks(int $gameId, PDO $db): array
 {
-    $log   = [];
-    $units = getUnitsRaw($gameId, $db);
+    $log  = [];
+    $grid = buildGrid(getUnitsRaw($gameId, $db));
 
-    // Group by row
-    $byRow = [];
-    foreach ($units as $u) {
-        $byRow[$u['row_pos']][$u['col_pos']] = $u;
-    }
+    for ($r = 0; $r < ROWS; $r++) {
+        if (empty($grid[$r])) continue;
+        $cols = array_keys($grid[$r]);
+        sort($cols);
 
-    for ($r = 0; $r < 5; $r++) {
-        if (!isset($byRow[$r])) continue;
-        ksort($byRow[$r]); // sort by col
-
-        foreach ($byRow[$r] as $col => $unit) {
-            if ($unit['side'] !== 'plants') continue;
-            $stats = getUnitStats($unit['unit_key']);
+        foreach ($cols as $c) {
+            $unit = $grid[$r][$c] ?? null;
+            if (!$unit || $unit['side'] !== 'plants') continue;
+            $stats = UnitCatalog::get($unit['unit_key']);
             if (!$stats || $stats['atk'] <= 0) continue;
 
-            // Find nearest zombie in same row to the right
-            for ($tc = $col + 1; $tc < 9; $tc++) {
-                if (!isset($byRow[$r][$tc])) continue;
-                $target = $byRow[$r][$tc];
-                if ($target['side'] !== 'zombies') continue;
-
-                // Range check
-                if (($tc - $col) > $stats['range']) break;
-
-                // Apply damage
-                $newHp = $target['hp'] - $stats['atk'];
-                $log[] = [
-                    'type'    => 'attack',
-                    'from'    => ['row' => $r, 'col' => $col, 'unit' => $unit['unit_key']],
-                    'to'      => ['row' => $r, 'col' => $tc,  'unit' => $target['unit_key']],
-                    'damage'  => $stats['atk'],
-                    'hp_left' => max(0, $newHp),
-                ];
-
-                if ($newHp <= 0) {
-                    $db->prepare("UPDATE game_units SET is_alive=0, hp=0 WHERE id=?")
-                       ->execute([$target['id']]);
-                    $log[count($log)-1]['killed'] = true;
-                    unset($byRow[$r][$tc]); // remove from local map
-                } else {
-                    $db->prepare("UPDATE game_units SET hp=? WHERE id=?")
-                       ->execute([$newHp, $target['id']]);
-                    $byRow[$r][$tc]['hp'] = $newHp;
+            // Cherry Bomb: explode over the 3x3 area if any zombie is inside, then die.
+            if (!empty($stats['splash'])) {
+                $targets = [];
+                for ($dr = -1; $dr <= 1; $dr++) {
+                    for ($dc = -1; $dc <= 1; $dc++) {
+                        $t = $grid[$r + $dr][$c + $dc] ?? null;
+                        if ($t && $t['side'] === 'zombies') $targets[] = $t;
+                    }
                 }
-                break; // each plant attacks one target per turn
+                if (!$targets) continue;
+                foreach ($targets as $t) {
+                    [$left, $killed] = hurtUnit($grid, $t, (int)$stats['atk'], $db);
+                    $log[] = attackEntry('attack', $r, $c, $unit['unit_key'], $t, (int)$stats['atk'], $left, $killed);
+                }
+                $db->prepare("DELETE FROM game_units WHERE id=?")->execute([$unit['id']]);
+                unset($grid[$r][$c]);
+                $log[] = ['type' => 'explode', 'row' => $r, 'col' => $c];
+                continue;
+            }
+
+            // Single target: nearest zombie ahead within range
+            for ($tc = $c + 1; $tc < COLS && ($tc - $c) <= (int)$stats['range']; $tc++) {
+                $t = $grid[$r][$tc] ?? null;
+                if (!$t || $t['side'] !== 'zombies') continue;
+
+                [$left, $killed] = hurtUnit($grid, $t, (int)$stats['atk'], $db);
+                if (!$killed && !empty($stats['slow'])) {
+                    $db->prepare("UPDATE game_units SET slowed=1 WHERE id=?")->execute([$t['id']]);
+                }
+                $log[] = attackEntry('attack', $r, $c, $unit['unit_key'], $t, (int)$stats['atk'], $left, $killed);
+                break;   // one target per plant per turn
             }
         }
     }
     return $log;
+}
+
+function attackEntry(string $type, int $r, int $c, string $fromKey, array $target, int $dmg, int $left, bool $killed): array
+{
+    $e = [
+        'type'    => $type,
+        'from'    => ['row' => $r, 'col' => $c, 'unit' => $fromKey],
+        'to'      => ['row' => $target['row_pos'], 'col' => $target['col_pos'], 'unit' => $target['unit_key']],
+        'damage'  => $dmg,
+        'hp_left' => $left,
+    ];
+    if ($killed) $e['killed'] = true;
+    return $e;
 }
 
 function runZombiePhase(int $gameId, PDO $db): array
 {
-    $log   = [];
-    $units = getUnitsRaw($gameId, $db);
+    $log  = [];
+    $grid = buildGrid(getUnitsRaw($gameId, $db));
 
-    // Group by row
-    $byRow = [];
-    foreach ($units as $u) {
-        if ($u['is_alive']) $byRow[$u['row_pos']][$u['col_pos']] = $u;
-    }
+    for ($r = 0; $r < ROWS; $r++) {
+        if (empty($grid[$r])) continue;
+        $cols = array_keys($grid[$r]);
+        sort($cols);                       // leftmost first so the front zombie frees space for those behind
 
-    for ($r = 0; $r < 5; $r++) {
-        if (!isset($byRow[$r])) continue;
-        krsort($byRow[$r]); // right to left (zombies move left)
+        foreach ($cols as $startCol) {
+            $z = $grid[$r][$startCol] ?? null;
+            if (!$z || $z['side'] !== 'zombies') continue;
 
-        foreach ($byRow[$r] as $col => $unit) {
-            if ($unit['side'] !== 'zombies') continue;
-            $stats = getUnitStats($unit['unit_key']);
-            $speed = $stats['speed'] ?? 1;
+            $stats = UnitCatalog::get($z['unit_key']);
+            if (!$stats) continue;
 
-            for ($step = 1; $step <= $speed; $step++) {
-                $nc = $col - $step;
+            $moves = (int)$stats['speed'];
+            if ((int)$z['slowed'] === 1) $moves = max(0, $moves - 1);   // Snow Pea chill
 
-                if ($nc < 0) {
-                    // Reached base — damage it
-                    damageBase($gameId, $stats['atk'], $db);
-                    $db->prepare("UPDATE game_units SET is_alive=0 WHERE id=?")->execute([$unit['id']]);
-                    $log[] = ['type' => 'base_damage', 'damage' => $stats['atk'], 'row' => $r];
-                    unset($byRow[$r][$col]);
+            $cur = $startCol;
+            while (true) {
+                $next = $cur - 1;
+
+                if ($next < 0) {                          // standing at the plant base edge
+                    if ($moves <= 0) break;
+                    damageBase($gameId, (int)$stats['atk'], $db);
+                    $db->prepare("DELETE FROM game_units WHERE id=?")->execute([$z['id']]);
+                    unset($grid[$r][$cur]);
+                    $log[] = ['type' => 'base_damage', 'damage' => (int)$stats['atk'], 'row' => $r];
                     break;
                 }
 
-                if (isset($byRow[$r][$nc]) && $byRow[$r][$nc]['side'] === 'plants') {
-                    // Attack plant
-                    $plant  = $byRow[$r][$nc];
-                    $newHp  = $plant['hp'] - $stats['atk'];
-                    $log[]  = [
-                        'type'   => 'zombie_attack',
-                        'from'   => ['row' => $r, 'col' => $col],
-                        'to'     => ['row' => $r, 'col' => $nc],
-                        'damage' => $stats['atk'],
-                    ];
-                    if ($newHp <= 0) {
-                        $db->prepare("UPDATE game_units SET is_alive=0, hp=0 WHERE id=?")->execute([$plant['id']]);
-                        unset($byRow[$r][$nc]);
-                    } else {
-                        $db->prepare("UPDATE game_units SET hp=? WHERE id=?")->execute([$newHp, $plant['id']]);
-                        $byRow[$r][$nc]['hp'] = $newHp;
+                $occupant = $grid[$r][$next] ?? null;
+
+                if ($occupant) {
+                    if ($occupant['side'] === 'plants') { // attack the plant, stop
+                        [, $killed] = hurtUnit($grid, $occupant, (int)$stats['atk'], $db);
+                        $log[] = [
+                            'type'   => 'zombie_attack',
+                            'from'   => ['row' => $r, 'col' => $cur],
+                            'to'     => ['row' => $r, 'col' => $next],
+                            'damage' => (int)$stats['atk'],
+                            'killed' => $killed,
+                        ];
                     }
-                    break; // zombie stops when hitting a plant
+                    break;                                // plant or zombie ahead: can't advance
                 }
 
-                // Move zombie
-                $db->prepare("UPDATE game_units SET col_pos=? WHERE id=?")->execute([$nc, $unit['id']]);
-                $byRow[$r][$nc] = $byRow[$r][$col];
-                $byRow[$r][$nc]['col_pos'] = $nc;
-                unset($byRow[$r][$col]);
-                $col = $nc;
-                $log[] = ['type' => 'zombie_move', 'row' => $r, 'from_col' => $col + $step, 'to_col' => $nc];
+                if ($moves <= 0) break;
+
+                $db->prepare("UPDATE game_units SET col_pos=? WHERE id=?")->execute([$next, $z['id']]);
+                $z['col_pos'] = $next;
+                $grid[$r][$next] = $z;
+                unset($grid[$r][$cur]);
+                $log[] = ['type' => 'zombie_move', 'row' => $r, 'from_col' => $cur, 'to_col' => $next];
+                $cur = $next;
+                $moves--;
+                if ($moves <= 0) break;                   // moved this turn; attack next turn
             }
         }
     }
+
+    $db->prepare("UPDATE game_units SET slowed=0 WHERE game_id=?")->execute([$gameId]);
     return $log;
-}
-
-function spawnWave(int $gameId, int $wave, PDO $db): void
-{
-    $zombiePool = ['basic','basic','cone','cone','bucket','flag','imp'];
-    $count      = 2 + $wave;
-
-    for ($i = 0; $i < $count; $i++) {
-        $zKey = $zombiePool[min($wave - 1, count($zombiePool) - 1)];
-        $stats = getUnitStats($zKey);
-
-        // Find empty right-side cell
-        for ($attempt = 0; $attempt < 20; $attempt++) {
-            $r = rand(0, 4);
-            $c = rand(7, 8);
-            $exists = $db->prepare("
-                SELECT id FROM game_units WHERE game_id=? AND row_pos=? AND col_pos=? AND is_alive=1
-            ");
-            $exists->execute([$gameId, $r, $c]);
-            if (!$exists->fetch()) {
-                $db->prepare("
-                    INSERT INTO game_units (game_id, unit_key, side, row_pos, col_pos, hp, max_hp, placed_at_turn)
-                    VALUES (?, ?, 'zombies', ?, ?, ?, ?, 0)
-                ")->execute([$gameId, $zKey, $r, $c, $stats['hp'], $stats['hp']]);
-                break;
-            }
-        }
-    }
 }
 
 
@@ -538,157 +604,171 @@ function spawnWave(int $gameId, int $wave, PDO $db): void
 // GAME HELPERS
 // ═════════════════════════════════════════════════════════════
 
+function gameSelect(): string
+{
+    return "
+    SELECT g.*,
+           p.username AS plant_username,
+           z.username AS zombie_username,
+           TIMESTAMPDIFF(SECOND, g.turn_started_at, NOW()) AS turn_elapsed
+    FROM games g
+    LEFT JOIN users p ON p.id = g.plant_player_id
+    LEFT JOIN users z ON z.id = g.zombie_player_id
+    ";
+}
+
+function fetchGameById(int $gameId, PDO $db): ?array
+{
+    $stmt = $db->prepare(gameSelect() . " WHERE g.id = ? LIMIT 1");
+    $stmt->execute([$gameId]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/** Load the game; creates the row from the matchmaking cache on first access. */
 function getGame(string $matchId, PDO $db): ?array
 {
-    $stmt = $db->prepare("
-        SELECT g.*,
-               p.username AS plant_username,
-               z.username AS zombie_username
-        FROM games g
-        LEFT JOIN users p ON p.id = g.plant_player_id
-        LEFT JOIN users z ON z.id = g.zombie_player_id
-        WHERE g.match_uuid = ?
-        LIMIT 1
-    ");
+    $stmt = $db->prepare(gameSelect() . " WHERE g.match_uuid = ? LIMIT 1");
     $stmt->execute([$matchId]);
     $game = $stmt->fetch(PDO::FETCH_ASSOC);
-
     if ($game) return $game;
 
-    // Not in DB yet — check matchmaking JSON cache and insert
-    $cacheFile = __DIR__ . '/../cache/queue/match_' . $matchId . '.json';
+    $cacheFile = QUEUE_CACHE_DIR . 'match_' . $matchId . '.json';
     if (!file_exists($cacheFile)) return null;
 
-    $match = json_decode(file_get_contents($cacheFile), true);
+    $match = json_decode((string)file_get_contents($cacheFile), true);
     if (!$match) return null;
 
-    // Insert into games table
     $db->prepare("
         INSERT IGNORE INTO games (
-            match_uuid, mode, status,
-            plant_player_id, zombie_player_id,
-            max_waves, current_wave, current_turn,
-            base_hp, started_at
-        ) VALUES (?, ?, 'active', ?, ?, 5, 1, 'plants', 30, NOW())
+            match_uuid, mode, status, plant_player_id, zombie_player_id,
+            max_waves, current_wave, current_turn, turn_number,
+            base_hp, plant_sun, zombie_brain, wave_deployed, turn_started_at, started_at
+        ) VALUES (?, ?, 'active', ?, ?, 5, 1, 'plants', 1, 30, ?, ?, 0, NOW(), NOW())
     ")->execute([
         $matchId,
         $match['mode'] ?? 'casual',
         $match['plant_player']['user_id'],
         $match['zombie_player']['user_id'],
+        START_SUN,
+        START_BRAIN,
     ]);
 
-    // Re-fetch with usernames
     $stmt->execute([$matchId]);
     return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
-function getGameMeta(int $gameId, PDO $db): array
+/** Row-lock the game inside the caller's transaction, then return fresh data. */
+function lockGame(string $matchId, PDO $db): ?array
 {
-    $stmt = $db->prepare("SELECT current_turn, current_wave, max_waves, status, winner_side FROM games WHERE id=?");
-    $stmt->execute([$gameId]);
-    return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    if (!getGame($matchId, $db)) return null;   // make sure the row exists
+    $lock = $db->prepare("SELECT id FROM games WHERE match_uuid=? FOR UPDATE");
+    $lock->execute([$matchId]);
+    $id = $lock->fetchColumn();
+    return $id ? fetchGameById((int)$id, $db) : null;
+}
+
+function waveQuota(int $wave): int
+{
+    return WAVE_BASE + $wave;
 }
 
 function getUnits(int $gameId, PDO $db): array
 {
-    $stmt = $db->prepare("
-        SELECT unit_key, side, row_pos, col_pos, hp, max_hp
-        FROM game_units
-        WHERE game_id = ? AND is_alive = 1
-    ");
+    $stmt = $db->prepare("SELECT unit_key, side, row_pos, col_pos, hp, max_hp FROM game_units WHERE game_id=?");
     $stmt->execute([$gameId]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 function getUnitsRaw(int $gameId, PDO $db): array
 {
-    $stmt = $db->prepare("SELECT * FROM game_units WHERE game_id=? AND is_alive=1");
+    $stmt = $db->prepare("SELECT * FROM game_units WHERE game_id=?");
     $stmt->execute([$gameId]);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 function countAliveZombies(int $gameId, PDO $db): int
 {
-    $stmt = $db->prepare("SELECT COUNT(*) FROM game_units WHERE game_id=? AND side='zombies' AND is_alive=1");
+    $stmt = $db->prepare("SELECT COUNT(*) FROM game_units WHERE game_id=? AND side='zombies'");
     $stmt->execute([$gameId]);
-    return (int) $stmt->fetchColumn();
+    return (int)$stmt->fetchColumn();
 }
 
-function countSunflowers(int $gameId, PDO $db): int
+function sunIncome(int $gameId, PDO $db): int
 {
-    $stmt = $db->prepare("SELECT COUNT(*) FROM game_units WHERE game_id=? AND unit_key='sunflower' AND is_alive=1");
+    $stmt = $db->prepare("SELECT unit_key FROM game_units WHERE game_id=? AND side='plants'");
     $stmt->execute([$gameId]);
-    return (int) $stmt->fetchColumn();
+    $sum = 0;
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $key) {
+        $sum += (int)(UnitCatalog::get((string)$key)['sunGen'] ?? 0);
+    }
+    return $sum;
 }
 
 function getBaseHp(int $gameId, PDO $db): int
 {
-    // base_hp stored in games table meta JSON or we track it separately
-    // For simplicity: store in a game_meta key-value or in games directly
-    // We'll use a base_hp column — add to games table if not exists
     $stmt = $db->prepare("SELECT base_hp FROM games WHERE id=?");
     $stmt->execute([$gameId]);
-    $row = $stmt->fetch();
-    return $row ? (int)($row['base_hp'] ?? 30) : 30;
+    return (int)$stmt->fetchColumn();
 }
 
 function damageBase(int $gameId, int $dmg, PDO $db): void
 {
-    $db->prepare("UPDATE games SET base_hp = GREATEST(0, COALESCE(base_hp,30) - ?) WHERE id=?")
+    $db->prepare("UPDATE games SET base_hp = GREATEST(0, CAST(base_hp AS SIGNED) - ?) WHERE id=?")
        ->execute([$dmg, $gameId]);
 }
 
 function determineSide(array $game, int $userId): ?string
 {
-    // Cast to int — DB might return strings
     if ((int)$game['plant_player_id']  === $userId) return 'plants';
     if ((int)$game['zombie_player_id'] === $userId) return 'zombies';
     return null;
 }
 
+/** Idempotent: only the first call on an active game writes results. */
 function endGame(int $gameId, string $matchId, string $winner, PDO $db): void
 {
-    $db->prepare("
-        UPDATE games SET status='completed', winner_side=?, ended_at=NOW(),
-        duration_secs = TIMESTAMPDIFF(SECOND, started_at, NOW())
-        WHERE id=?
-    ")->execute([$winner, $gameId]);
+    $upd = $db->prepare("
+        UPDATE games
+           SET status='completed', winner_side=?, ended_at=NOW(),
+               duration_secs = TIMESTAMPDIFF(SECOND, started_at, NOW())
+         WHERE id=? AND status='active'
+    ");
+    $upd->execute([$winner, $gameId]);
+    if ($upd->rowCount() === 0) return;
 
-    // Fetch game for history writing
-    $stmt = $db->prepare("SELECT * FROM games WHERE id=?");
-    $stmt->execute([$gameId]);
-    $game = $stmt->fetch(PDO::FETCH_ASSOC);
+    $game = fetchGameById($gameId, $db);
     if (!$game) return;
 
-    $loser = $winner === 'plants' ? 'zombies' : 'plants';
+    $plantId  = $game['plant_player_id'];
+    $zombieId = $game['zombie_player_id'];
+    $rows = [
+        ['plants',  $plantId,  $zombieId],
+        ['zombies', $zombieId, $plantId],
+    ];
+    $ins = $db->prepare("
+        INSERT INTO match_history
+            (game_id, user_id, opponent_id, side, result, elo_change, elo_after, duration_secs)
+        VALUES (?, ?, ?, ?, ?, 0, (SELECT elo_rating FROM users WHERE id=?), ?)
+    ");
+    foreach ($rows as [$side, $uid, $opp]) {
+        if (!$uid) continue;
+        $ins->execute([$gameId, $uid, $opp, $side, $side === $winner ? 'win' : 'loss', $uid, $game['duration_secs']]);
+    }
 
-    // Write history for winner
-    $db->prepare("
-        INSERT IGNORE INTO match_history
-            (game_id, user_id, opponent_id, side, result, elo_change, elo_after)
-        VALUES (?, ?, ?, ?, 'win', 0,
-            (SELECT elo_rating FROM users WHERE id=?))
-    ")->execute([
-        $gameId,
-        $winner === 'plants' ? $game['plant_player_id'] : $game['zombie_player_id'],
-        $winner === 'plants' ? $game['zombie_player_id'] : $game['plant_player_id'],
-        $winner,
-        $winner === 'plants' ? $game['plant_player_id'] : $game['zombie_player_id'],
-    ]);
+    markQueueMatchCompleted($matchId, $winner);
+}
 
-    // Write history for loser
-    $db->prepare("
-        INSERT IGNORE INTO match_history
-            (game_id, user_id, opponent_id, side, result, elo_change, elo_after)
-        VALUES (?, ?, ?, ?, 'loss', 0,
-            (SELECT elo_rating FROM users WHERE id=?))
-    ")->execute([
-        $gameId,
-        $loser === 'plants' ? $game['plant_player_id'] : $game['zombie_player_id'],
-        $loser === 'plants' ? $game['zombie_player_id'] : $game['plant_player_id'],
-        $loser,
-        $loser === 'plants' ? $game['plant_player_id'] : $game['zombie_player_id'],
-    ]);
+/** Stop matchmaking from re-serving a finished match (see MatchMaking::findExistingMatch). */
+function markQueueMatchCompleted(string $matchId, string $winner): void
+{
+    $file = QUEUE_CACHE_DIR . 'match_' . $matchId . '.json';
+    if (!file_exists($file)) return;
+    $match = json_decode((string)file_get_contents($file), true);
+    if (!is_array($match)) return;
+    $match['status']   = 'completed';
+    $match['winner']   = $winner;
+    $match['ended_at'] = time();
+    file_put_contents($file, json_encode($match, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 }
 
 function logAction(int $gameId, int $turn, string $type, string $side, array $payload, PDO $db): void
@@ -696,48 +776,34 @@ function logAction(int $gameId, int $turn, string $type, string $side, array $pa
     $db->prepare("
         INSERT INTO game_actions (game_id, turn_number, action_type, actor_side, payload)
         VALUES (?, ?, ?, ?, ?)
-    ")->execute([$gameId, (int)$turn, $type, $side, json_encode($payload)]);
+    ")->execute([$gameId, $turn, $type, $side, json_encode($payload)]);
 }
 
-function buildStatePayload(int $gameId, string $matchId, PDO $db): array
+/** Snapshot for ONE player: only their own resource is included. */
+function buildStatePayload(int $gameId, string $matchId, string $side, PDO $db): array
 {
-    $meta = getGameMeta($gameId, $db);
+    $g     = fetchGameById($gameId, $db) ?? [];
+    $limit = TURN_TIME + ((int)($g['turn_number'] ?? 1) === 1 ? FIRST_TURN_BONUS : 0);
+    $wave  = (int)($g['current_wave'] ?? 1);
+
     return [
-        'match_id'     => $matchId,
-        'current_turn' => $meta['current_turn'],
-        'wave'         => $meta['current_wave'],
-        'max_waves'    => $meta['max_waves'],
-        'status'       => $meta['status'],
-        'winner'       => $meta['winner_side'],
-        'base_hp'      => getBaseHp($gameId, $db),
-        'units'        => getUnits($gameId, $db),
-        'tick'         => time(),
+        'match_id'      => $matchId,
+        'side'          => $side,
+        'current_turn'  => $g['current_turn'] ?? 'plants',
+        'turn_number'   => (int)($g['turn_number'] ?? 1),
+        'time_left'     => max(0, $limit - (int)($g['turn_elapsed'] ?? 0)),
+        'wave'          => $wave,
+        'max_waves'     => (int)($g['max_waves'] ?? 5),
+        'wave_quota'    => waveQuota($wave),
+        'wave_deployed' => (int)($g['wave_deployed'] ?? 0),
+        'status'        => $g['status'] ?? 'active',
+        'winner'        => $g['winner_side'] ?? null,
+        'base_hp'       => (int)($g['base_hp'] ?? 30),
+        'sun'           => $side === 'plants'  ? (int)($g['plant_sun'] ?? 0)    : null,
+        'brain'         => $side === 'zombies' ? (int)($g['zombie_brain'] ?? 0) : null,
+        'units'         => getUnits($gameId, $db),
+        'tick'          => time(),
     ];
-}
-
-
-// ═════════════════════════════════════════════════════════════
-// UNIT STATS (mirrors board.js PLANTS/ZOMBIES)
-// ═════════════════════════════════════════════════════════════
-
-function getUnitStats(string $key): ?array
-{
-    $stats = [
-        // Plants
-        'peashooter' => ['hp'=>3,  'atk'=>1, 'range'=>9, 'speed'=>0, 'sunGen'=>0],
-        'sunflower'  => ['hp'=>2,  'atk'=>0, 'range'=>0, 'speed'=>0, 'sunGen'=>25],
-        'wallnut'    => ['hp'=>8,  'atk'=>0, 'range'=>0, 'speed'=>0, 'sunGen'=>0],
-        'chomper'    => ['hp'=>4,  'atk'=>3, 'range'=>1, 'speed'=>0, 'sunGen'=>0],
-        'snowpea'    => ['hp'=>3,  'atk'=>1, 'range'=>9, 'speed'=>0, 'sunGen'=>0, 'slow'=>true],
-        'cherrybomb' => ['hp'=>1,  'atk'=>4, 'range'=>1, 'speed'=>0, 'sunGen'=>0, 'splash'=>true],
-        // Zombies
-        'basic'      => ['hp'=>5,  'atk'=>1, 'range'=>1, 'speed'=>1],
-        'cone'       => ['hp'=>9,  'atk'=>1, 'range'=>1, 'speed'=>1],
-        'bucket'     => ['hp'=>14, 'atk'=>2, 'range'=>1, 'speed'=>1],
-        'flag'       => ['hp'=>4,  'atk'=>1, 'range'=>1, 'speed'=>2],
-        'imp'        => ['hp'=>3,  'atk'=>1, 'range'=>1, 'speed'=>2],
-    ];
-    return $stats[$key] ?? null;
 }
 
 
@@ -750,17 +816,17 @@ function tickFile(string $matchId): string
     return GAME_CACHE_DIR . "tick_{$matchId}.txt";
 }
 
-function pushTick(string $matchId, int $gameId, PDO $db): void
+/** Writing a new value wakes every SSE loop watching this match. */
+function pushTick(string $matchId): void
 {
-    // Write a new tick — SSE loop detects change and pushes state
-    file_put_contents(tickFile($matchId), microtime(true) . '_' . $gameId, LOCK_EX);
+    file_put_contents(tickFile($matchId), (string)microtime(true), LOCK_EX);
 }
 
 function sendSSE(string $event, array $data): void
 {
     echo "event: {$event}\n";
     echo "data: " . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
-    ob_flush();
+    if (ob_get_level() > 0) @ob_flush();
     flush();
 }
 
@@ -777,9 +843,23 @@ function jsonBody(): array
     return is_array($decoded) ? $decoded : $_POST;
 }
 
-function sanitize(string $val): string
+/** UUID-ish ids only. */
+function cleanId(mixed $val): string
 {
-    return htmlspecialchars(trim($val), ENT_QUOTES, 'UTF-8');
+    return preg_replace('/[^a-fA-F0-9\-]/', '', (string)$val) ?? '';
+}
+
+/** Unit keys are lowercase letters/underscores only. */
+function cleanKey(mixed $val): string
+{
+    return preg_replace('/[^a-z_]/', '', strtolower((string)$val)) ?? '';
+}
+
+/** Roll back any open transaction, then answer. */
+function fail(PDO $db, int $code, string $message): never
+{
+    if ($db->inTransaction()) $db->rollBack();
+    respond($code, ['error' => $message]);
 }
 
 function respond(int $code, array $payload): never

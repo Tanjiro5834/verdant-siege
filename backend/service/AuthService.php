@@ -10,12 +10,22 @@
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 
+require_once __DIR__ . '/../utils/Config.php';
+
 class AuthService {
 
     // ── CONFIG ────────────────────────────────────────────────
     // Change JWT_SECRET to a long random string before production.
     // Generate one with: php -r "echo bin2hex(random_bytes(32));"
-    private const JWT_SECRET  = 'vs_change_this_to_a_long_random_secret_before_deploy';
+    // Secret now comes from .env (JWT_SECRET). The insecure fallback is for local dev only.
+    private static function secret(): string {
+        $s = Config::get('JWT_SECRET');
+        if ($s) return $s;
+        if (Config::get('APP_ENV', 'local') === 'production') {
+            throw new RuntimeException('JWT_SECRET is not configured');
+        }
+        return 'dev-only-insecure-secret-change-me';
+    }
     private const JWT_ALGO    = 'HS256';
     private const JWT_TTL     = 86400;      // 24 hours (seconds)
     private const REFRESH_TTL = 604800;     // 7 days
@@ -46,7 +56,7 @@ class AuthService {
             'coins'    => $user['coins'],
         ];
 
-        $token = JWT::encode($payload, self::JWT_SECRET, self::JWT_ALGO);
+        $token = JWT::encode($payload, self::secret(), self::JWT_ALGO);
 
         // Persist to user_sessions (stores hash, not raw token)
         $this->saveSession($user['id'], $token, $expiresAt);
@@ -63,7 +73,7 @@ class AuthService {
     // ─────────────────────────────────────────────────────────
     public function verifyToken(string $token): array {
         // Decode JWT (throws on expiry / bad signature)
-        $decoded = JWT::decode($token, new Key(self::JWT_SECRET, self::JWT_ALGO));
+        $decoded = JWT::decode($token, new Key(self::secret(), self::JWT_ALGO));
         $payload = (array) $decoded;
 
         // Check session is still active in DB (logout invalidates it)

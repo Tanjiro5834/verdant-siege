@@ -1,0 +1,7 @@
+.env
+*.env
+backend/cache/*
+!backend/cache/.gitkeep
+*.lock
+.DS_Store
+Thumbs.db

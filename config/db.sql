@@ -184,6 +184,15 @@ CREATE TABLE IF NOT EXISTS games (
     initial_sun     SMALLINT     DEFAULT 150,
     initial_brain   SMALLINT     DEFAULT 5,
 
+    -- Live PvP state (server-authoritative)
+    base_hp          TINYINT UNSIGNED  NOT NULL DEFAULT 30,
+    plant_sun        SMALLINT UNSIGNED NOT NULL DEFAULT 150,
+    zombie_brain     SMALLINT UNSIGNED NOT NULL DEFAULT 5,
+    wave_deployed    TINYINT UNSIGNED  NOT NULL DEFAULT 0,   -- zombies deployed this wave
+    turn_started_at  DATETIME          NULL,
+    plant_timeouts   TINYINT UNSIGNED  NOT NULL DEFAULT 0,   -- consecutive missed turns
+    zombie_timeouts  TINYINT UNSIGNED  NOT NULL DEFAULT 0,
+
     -- Timing
     started_at      DATETIME     NULL,
     ended_at        DATETIME     NULL,
@@ -216,6 +225,7 @@ CREATE TABLE IF NOT EXISTS game_units (
     hp              SMALLINT     NOT NULL,
     max_hp          SMALLINT     NOT NULL,
     is_alive        BOOLEAN      DEFAULT TRUE,
+    slowed          TINYINT(1)   NOT NULL DEFAULT 0,   -- hit by Snow Pea this turn
     placed_at_turn  INT UNSIGNED DEFAULT 1,
 
     FOREIGN KEY (game_id) REFERENCES games(id) ON DELETE CASCADE,

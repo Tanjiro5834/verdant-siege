@@ -151,6 +151,49 @@ body {
   border: 1px solid rgba(82, 183, 136, 0.3);
   color: var(--g-light);
 }
+.chip-quota {
+  background: rgba(199, 125, 255, 0.14);
+  border: 1px solid rgba(199, 125, 255, 0.38);
+  color: #e0aaff;
+}
+
+/* PvP Players Pill Bar */
+#pvp-players-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.pvp-side-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: "Nunito", sans-serif;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(254, 250, 224, 0.72);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+.pvp-plant-pill.active-turn {
+  background: rgba(82, 183, 136, 0.22);
+  border-color: var(--g-light);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(82, 183, 136, 0.35);
+}
+.pvp-zombie-pill.active-turn {
+  background: rgba(157, 78, 221, 0.28);
+  border-color: #c77dff;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(157, 78, 221, 0.4);
+}
+.pvp-vs {
+  font-family: "Luckiest Guy", cursive;
+  font-size: 0.72rem;
+  color: var(--yellow);
+  letter-spacing: 1px;
+}
 
 /* ══════════════════════════════════════════
        MAIN LAYOUT
@@ -682,9 +725,66 @@ body {
   color: white;
   box-shadow: 0 4px 16px rgba(45, 106, 79, 0.4);
 }
-.btn-end-turn:hover {
+.btn-end-turn:hover:not(:disabled) {
   transform: scale(1.05);
   box-shadow: 0 6px 22px rgba(45, 106, 79, 0.55);
+}
+.btn-end-turn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+  box-shadow: none;
+}
+.btn-shovel {
+  background: rgba(255, 209, 102, 0.14);
+  border-color: rgba(255, 209, 102, 0.45);
+  color: var(--yellow);
+}
+.btn-shovel:hover:not(:disabled) {
+  background: rgba(255, 209, 102, 0.24);
+  transform: scale(1.04);
+}
+.btn-shovel.active-shovel {
+  background: rgba(255, 209, 102, 0.32);
+  border-color: var(--yellow);
+  color: #fff;
+  box-shadow: 0 0 16px rgba(255, 209, 102, 0.45);
+}
+.btn-shovel:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.cell.shovel-target {
+  background: rgba(255, 209, 102, 0.22) !important;
+  border: 2px dashed var(--yellow) !important;
+}
+.unit.unit-slowed {
+  filter: hue-rotate(155deg) saturate(1.5) drop-shadow(0 0 6px #90e0ef);
+}
+.unit-chill-badge {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 0.72rem;
+  z-index: 4;
+  pointer-events: none;
+}
+#go-pvp-stats {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.go-stat-pill {
+  padding: 8px 16px;
+  border-radius: 14px;
+  font-family: "Nunito", sans-serif;
+  font-size: 0.88rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  color: var(--t-light);
 }
 .btn-surrender {
   background: rgba(230, 57, 70, 0.15);

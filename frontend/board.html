@@ -30,7 +30,10 @@
   </div>
 
   <!-- Sun counter -->
-  <div class="hud-chip chip-sun">🌞 <span id="sun-count">50</span></div>
+  <div class="hud-chip chip-sun" id="hud-sun-chip">🌞 <span id="sun-count">50</span></div>
+
+  <!-- Zombie wave quota counter (PvP zombie side) -->
+  <div class="hud-chip chip-quota" id="hud-quota-chip" style="display:none">🧟 <span id="quota-count">0 / 3</span></div>
 
   <!-- Turn timer (center) -->
   <div id="timer-wrap">
@@ -41,11 +44,18 @@
     <div id="timer-num" style="color:var(--yellow)">30</div>
   </div>
 
+  <!-- PvP players badge (shown in online PvP) -->
+  <div id="pvp-players-bar" style="display:none">
+    <span class="pvp-side-pill pvp-plant-pill" id="pvp-plant-tag">🌿 Plants</span>
+    <span class="pvp-vs">VS</span>
+    <span class="pvp-side-pill pvp-zombie-pill" id="pvp-zombie-tag">🧟 Zombies</span>
+  </div>
+
   <!-- Brain counter -->
-  <div class="hud-chip chip-brain">💀 <span id="brain-count">3</span></div>
+  <div class="hud-chip chip-brain" id="hud-brain-chip">💀 <span id="brain-count">3</span></div>
 
   <!-- Wave counter (right) -->
-  <div class="hud-chip chip-wave">🌊 Wave <span id="wave-num">1</span> / 5</div>
+  <div class="hud-chip chip-wave">🌊 Wave <span id="wave-num">1</span> / <span id="wave-max">5</span></div>
 </div>
 
 <!-- ══════ GAME WRAP ══════ -->
@@ -62,15 +72,18 @@
     <!-- Plant cards (left) -->
     <div style="display:flex; gap:7px; flex-wrap:wrap; justify-content:center" id="plant-cards"></div>
 
-    <div class="tray-sep"></div>
+    <div class="tray-sep" id="tray-sep-left"></div>
 
     <!-- Action buttons -->
-    <div style="display:flex; flex-direction:column; gap:6px;">
-      <button class="tray-btn btn-end-turn" id="end-turn-btn" onclick="endTurn()">⚡ END TURN</button>
+    <div style="display:flex; flex-direction:column; gap:6px;" id="tray-actions">
+      <div style="display:flex; gap:6px;">
+        <button class="tray-btn btn-shovel" id="shovel-btn" style="display:none" title="Remove a plant for 50% sun refund (or right-click)">🪏 SHOVEL</button>
+        <button class="tray-btn btn-end-turn" id="end-turn-btn" onclick="endTurn()">⚡ END TURN</button>
+      </div>
       <button class="tray-btn btn-surrender" onclick="confirmSurrender()">🏳 SURRENDER</button>
     </div>
 
-    <div class="tray-sep"></div>
+    <div class="tray-sep" id="tray-sep-right"></div>
 
     <!-- Zombie cards (right) -->
     <div style="display:flex; gap:7px; flex-wrap:wrap; justify-content:center" id="zombie-cards"></div>
@@ -92,9 +105,10 @@
   <div style="text-align:center; padding:40px;">
     <div id="go-emoji" style="font-size:5rem; margin-bottom:16px"></div>
     <h1 class="fg" id="go-title" style="font-size:clamp(2rem,6vw,3.5rem); letter-spacing:3px; margin-bottom:8px"></h1>
-    <p class="fn" id="go-sub" style="color:var(--t-muted); font-size:1rem; margin-bottom:28px; font-weight:600"></p>
-    <div style="display:flex; gap:14px; justify-content:center; flex-wrap:wrap;">
-      <button class="tray-btn btn-end-turn" onclick="restartGame()">🌱 PLAY AGAIN</button>
+    <p class="fn" id="go-sub" style="color:var(--t-muted); font-size:1rem; margin-bottom:18px; font-weight:600"></p>
+    <div id="go-pvp-stats" style="display:none"></div>
+    <div style="display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:16px;">
+      <button class="tray-btn btn-end-turn" id="go-play-again-btn" onclick="restartGame()">🌱 PLAY AGAIN</button>
       <button class="tray-btn" style="background:rgba(255,255,255,0.08);border:2px solid rgba(255,255,255,0.2);color:var(--t-light);" onclick="window.location.href='./lobby.html'">🏠 LOBBY</button>
     </div>
   </div>

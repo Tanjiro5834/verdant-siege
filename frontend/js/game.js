@@ -1,14 +1,12 @@
 /**
  * Verdant Siege — Multiplayer Game Layer
  * ─────────────────────────────────────────────────────────────
- * Sits on top of board.js. Intercepts place_unit, end_turn and
- * surrender, sends them to Game.php, and renders the server's
- * authoritative state (units, sun/brain, wave, base HP, timer).
+ * Sits on top of board.js. Owns unit placement, plant shoveling,
+ * end_turn, surrender, server-synced turn timer, combat animations,
+ * and post-match ELO/coin summary.
  *
- * Live updates: Server-Sent Events. If SSE keeps failing (e.g. shared
- * hosting limits) it falls back to polling the `state` action.
- *
- * Falls back to offline/mock mode if there is no match_id in the URL.
+ * Live updates: Server-Sent Events with automatic polling fallback.
+ * Falls back to offline/AI mode when there is no match_id in the URL.
  */
 
 'use strict';
@@ -16,27 +14,39 @@
 const Game = (() => {
 
   // ── CONFIG ──────────────────────────────────────────────────
-  const API = 'http://localhost/verdant-siege/backend/api/Game.php';
+  const API = '../backend/api/Game.php';
   const SSE_FAILS_BEFORE_POLLING = 3;
   const POLL_MS = 2000;
 
   // ── STATE ───────────────────────────────────────────────────
   let ctx = {
-    matchId: null,
-    gameId:  null,
-    side:    null,    // 'plants' | 'zombies'
-    mode:    null,
-    myTurn:  false,
-    token:   null,
-    userId:  null,
-    sse:     null,
-    online:  false,
-    baseHp:  30,
-    lastTurn:   null,   // used to toast only on turn CHANGES
-    lastTurnNo: -1,
-    sseFails:   0,
-    pollTimer:  null,
-    over:       false,
+    matchId:       null,
+    gameId:        null,
+    side:          null,    // 'plants' | 'zombies'
+    mode:          'casual',
+    myTurn:        false,
+    token:         null,
+    userId:        null,
+    sse:           null,
+    online:        false,
+    baseHp:        30,
+    wave:          1,
+    maxWaves:      5,
+    waveQuota:     3,
+    waveDeployed:  0,
+    timeLeft:      30,
+    turnLimit:     30,
+    uiTimer:       null,
+    timeoutProbe:  null,
+    lastTurnNo:    -1,
+    lastEventId:   0,
+    sseFails:      0,
+    pollTimer:     null,
+    shovelMode:    false,
+    busy:          false,
+    animating:     false,
+    pendingState:  null,
+    over:          false,
   };
 
   // ── INIT ────────────────────────────────────────────────────
@@ -47,11 +57,22 @@ const Game = (() => {
     ctx.token   = sessionStorage.getItem('auth_token');
     ctx.userId  = parseInt(sessionStorage.getItem('user_id') ?? '0', 10);
 
-    if (!ctx.matchId || !ctx.token) {
-      console.warn('[Game] No match_id or token — running in offline mock mode');
+    if (!ctx.matchId) {
       ctx.online = false;
       return;
     }
+
+    if (!ctx.token) {
+      window.location.href = './login.html';
+      return;
+    }
+
+    // Stop any offline intervals from board.js just in case
+    if (window.state) {
+      clearInterval(state.timerInterval);
+      clearInterval(state.sunDropInterval);
+    }
+    document.querySelectorAll('.sun-drop-anim').forEach(el => el.remove());
 
     ctx.online = true;
     patchBoardJS();
@@ -61,7 +82,7 @@ const Game = (() => {
       openSSE();
     } catch (err) {
       console.error('[Game] Init failed:', err);
-      gToast('te', '⚠️ Could not connect to match server — playing offline');
+      gToast('te', `⚠️ ${err.message || 'Could not connect to match server'}`);
       ctx.online = false;
     }
   }
@@ -70,20 +91,75 @@ const Game = (() => {
   async function initMatch() {
     const data = await gameAPI('init', { match_id: ctx.matchId });
 
-    ctx.gameId = data.game_id;
-    ctx.side   = data.side;
+    ctx.gameId      = data.game_id;
+    ctx.side        = data.side;
+    ctx.mode        = data.mode || ctx.mode;
+    ctx.lastEventId = data.last_event?.id ?? 0;
 
+    configurePvPLayout();
     syncCatalog(data.catalog);
+
+    if (data.status === 'completed') {
+      clearBoard();
+      applyUnits(data.units);
+      finishPvPMatch(data);
+      return;
+    }
+
     clearBoard();
     applyUnits(data.units);
     applyState(data, { announce: false });
 
     const opponent = ctx.side === 'plants' ? data.zombie_player : data.plant_player;
-    gToast('ts', `⚔️ Match started! You are ${ctx.side}. Opponent: ${opponent?.username ?? '?'}`);
+    const roleIcon = ctx.side === 'plants' ? '🌿 Plants' : '🧟 Zombies';
+    gToast('ts', `⚔️ You are ${roleIcon}! VS ${opponent?.username ?? 'Opponent'}`);
+  }
+
+  // Configure side-specific HUD chips, player tags, shovel button, and card tray
+  function configurePvPLayout() {
+    const isPlants = ctx.side === 'plants';
+
+    // Show only own resource (fog of war) + zombie wave quota chip
+    const sunChip   = document.getElementById('hud-sun-chip');
+    const brainChip = document.getElementById('hud-brain-chip');
+    const quotaChip = document.getElementById('hud-quota-chip');
+    if (sunChip)   sunChip.style.display   = isPlants ? 'flex' : 'none';
+    if (brainChip) brainChip.style.display = isPlants ? 'none' : 'flex';
+    if (quotaChip) quotaChip.style.display = isPlants ? 'none' : 'flex';
+
+    // Show PvP player bar
+    const playersBar = document.getElementById('pvp-players-bar');
+    if (playersBar) playersBar.style.display = 'flex';
+
+    // Show only your side's card tray so enemy cards don't clutter the UI
+    const plantTray  = document.getElementById('plant-cards');
+    const zombieTray = document.getElementById('zombie-cards');
+    const sepLeft    = document.getElementById('tray-sep-left');
+    const sepRight   = document.getElementById('tray-sep-right');
+
+    if (plantTray)  plantTray.style.display  = isPlants ? 'flex' : 'none';
+    if (zombieTray) zombieTray.style.display = isPlants ? 'none' : 'flex';
+    if (sepLeft)    sepLeft.style.display    = isPlants ? 'block' : 'none';
+    if (sepRight)   sepRight.style.display   = isPlants ? 'none' : 'block';
+
+    // Shovel button for plant players
+    const shovelBtn = document.getElementById('shovel-btn');
+    if (shovelBtn) {
+      shovelBtn.style.display = isPlants ? 'inline-block' : 'none';
+      shovelBtn.onclick = () => toggleShovelMode();
+    }
+
+    // Wire game-over primary button to re-queue in the same PvP mode
+    const playAgainBtn = document.getElementById('go-play-again-btn');
+    if (playAgainBtn) {
+      playAgainBtn.textContent = '⚔️ FIND NEW MATCH';
+      playAgainBtn.onclick = () => {
+        window.location.href = `./lobby.html?requeue=${encodeURIComponent(ctx.mode)}`;
+      };
+    }
   }
 
   // Server catalog is the single source of truth for costs/stats.
-  // board.js keeps only the visuals (emoji, colors, animations).
   function syncCatalog(catalog) {
     if (!catalog) return;
     for (const [key, s] of Object.entries(catalog)) {
@@ -91,8 +167,29 @@ const Game = (() => {
       if (!def) continue;
       Object.assign(def, { cost: s.cost, hp: s.hp, atk: s.atk, range: s.range });
       if (s.speed !== undefined && s.side === 'zombies') def.speed = s.speed;
+      if (s.sunGen !== undefined) def.sunGen = s.sunGen;
+      if (s.slow   !== undefined) def.slow   = s.slow;
+      if (s.splash !== undefined) def.splash = s.splash;
     }
-    buildCards();   // re-render the tray with the server's costs
+    buildCards();
+    decorateCardTooltips();
+  }
+
+  function decorateCardTooltips() {
+    Object.values(PLANTS).forEach(p => {
+      const el = document.getElementById(`pcard-${p.id}`);
+      if (!el) return;
+      const traits = [];
+      if (p.sunGen) traits.push(`+${p.sunGen}☀️/turn`);
+      if (p.slow)   traits.push('Chills zombies ❄️');
+      if (p.splash) traits.push('3×3 Splash 💥');
+      el.title = `${p.name} · Cost ${p.cost}☀️ · HP ${p.hp} · ATK ${p.atk}${p.range ? ` · RNG ${p.range}` : ''}${traits.length ? ` · ${traits.join(', ')}` : ''}`;
+    });
+    Object.values(ZOMBIES).forEach(z => {
+      const el = document.getElementById(`zcard-${z.id}`);
+      if (!el) return;
+      el.title = `${z.name} · Cost ${z.cost}💀 · HP ${z.hp} · ATK ${z.atk} · SPD ${z.speed}`;
+    });
   }
 
   // ── LIVE UPDATES: SSE with polling fallback ─────────────────
@@ -105,61 +202,177 @@ const Game = (() => {
 
     ctx.sse.addEventListener('state', (e) => {
       ctx.sseFails = 0;
-      applyServerState(JSON.parse(e.data));
+      handleIncomingSnapshot(JSON.parse(e.data));
     });
 
     ctx.sse.addEventListener('ping', () => { ctx.sseFails = 0; });
 
     ctx.sse.addEventListener('reconnect', () => {
       ctx.sse.close();
-      setTimeout(openSSE, 500);
+      setTimeout(openSSE, 400);
     });
 
     ctx.sse.onerror = () => {
       ctx.sse.close();
+      if (ctx.over) return;
       ctx.sseFails++;
       if (ctx.sseFails >= SSE_FAILS_BEFORE_POLLING) {
         console.warn('[Game] SSE unavailable — switching to polling');
         startPolling();
       } else {
-        setTimeout(openSSE, 2000);
+        setTimeout(openSSE, 1800);
       }
     };
   }
 
   function startPolling() {
     if (ctx.pollTimer || ctx.over) return;
-    ctx.pollTimer = setInterval(async () => {
-      try {
-        const res = await fetch(`${API}?action=state&match_id=${encodeURIComponent(ctx.matchId)}`, {
-          headers: { 'Authorization': `Bearer ${ctx.token}` },
-        });
-        if (res.ok) applyServerState(await res.json());
-      } catch (e) { /* retry on next tick */ }
-    }, POLL_MS);
+    ctx.pollTimer = setInterval(pollOnce, POLL_MS);
   }
 
-  // ── APPLY SERVER STATE ───────────────────────────────────────
-  function applyServerState(data) {
-    if (!data.units || ctx.over) return;
+  async function pollOnce() {
+    if (ctx.over) return;
+    try {
+      const res = await fetch(`${API}?action=state&match_id=${encodeURIComponent(ctx.matchId)}`, {
+        headers: { 'Authorization': `Bearer ${ctx.token}` },
+      });
+      if (res.ok) handleIncomingSnapshot(await res.json());
+    } catch (_) { /* retry on next tick */ }
+  }
 
-    if (data.status === 'completed') {
-      ctx.over = true;
-      ctx.sse?.close();
-      clearInterval(ctx.pollTimer);
-      triggerGameOver(data.winner === ctx.side ? 'win' : 'lose');
+  // ── APPLY SERVER SNAPSHOT & REPLAY COMBAT EVENTS ────────────
+  function handleIncomingSnapshot(data) {
+    if (!data || ctx.over) return;
+
+    // If a combat replay animation is currently flying, queue the latest snapshot
+    if (ctx.animating) {
+      ctx.pendingState = data;
       return;
     }
 
-    clearBoard();
-    applyUnits(data.units);
+    const ev = data.last_event;
+    const isNewEvent = ev && ev.id > ctx.lastEventId;
+    if (isNewEvent) {
+      ctx.lastEventId = ev.id;
+
+      if (ev.auto) {
+        const who = ev.actor_side === ctx.side ? 'Your' : "Opponent's";
+        gToast('ti', `⏰ ${who} turn timed out (${ev.missed}/3)`);
+      }
+
+      if (Array.isArray(ev.combat_log) && ev.combat_log.length > 0) {
+        const durMs = animateCombatLog(ev.combat_log);
+        if (durMs > 0) {
+          ctx.animating = true;
+          setTimeout(() => {
+            ctx.animating = false;
+            const finalData = ctx.pendingState || data;
+            ctx.pendingState = null;
+            commitSnapshot(finalData);
+          }, durMs);
+          return;
+        }
+      }
+    }
+
+    commitSnapshot(data);
+  }
+
+  function commitSnapshot(data) {
+    if (ctx.over) return;
+
+    if (data.units) {
+      clearBoard();
+      applyUnits(data.units);
+    }
+
+    if (data.status === 'completed') {
+      finishPvPMatch(data);
+      return;
+    }
+
     applyState(data, { announce: true });
+  }
+
+  function finishPvPMatch(data) {
+    if (ctx.over) return;
+    ctx.over = true;
+    setShovelMode(false);
+    ctx.sse?.close();
+    clearInterval(ctx.pollTimer);
+    clearInterval(ctx.uiTimer);
+    clearTimeout(ctx.timeoutProbe);
+
+    const won = data.winner === ctx.side;
+    triggerGameOver(won ? 'win' : 'lose');
+    renderPvPGameOverSummary(data, won);
+  }
+
+  function renderPvPGameOverSummary(data, won) {
+    const sub     = document.getElementById('go-sub');
+    const statsEl = document.getElementById('go-pvp-stats');
+    const summary = data.result_summary;
+
+    if (sub) {
+      const reason = summary?.reason;
+      if (reason === 'surrender') {
+        sub.textContent = won
+          ? 'Your opponent raised the white flag! Victory is yours.'
+          : 'You surrendered the siege. Regroup for the next battle!';
+      } else if (reason === 'timeouts') {
+        sub.textContent = won
+          ? 'Opponent forfeited after missing 3 consecutive turns.'
+          : 'You forfeited after missing 3 consecutive turns.';
+      } else if (reason === 'base_destroyed') {
+        sub.textContent = won
+          ? 'Your undead horde smashed through the plant base! 🧟'
+          : 'The zombies broke into your garden base!';
+      } else {
+        sub.textContent = won
+          ? `All ${data.max_waves ?? 5} zombie waves repelled! Masterful defense! 🌻`
+          : `The plant defense held through all ${data.max_waves ?? 5} waves!`;
+      }
+    }
+
+    if (statsEl && summary) {
+      const eloDelta = summary.elo_change ?? 0;
+      const eloSign  = eloDelta >= 0 ? '+' : '';
+      const eloColor = eloDelta >= 0 ? '#52b788' : '#ff6b78';
+      const modeName = (data.mode || ctx.mode) === 'ranked' ? '🏆 Ranked' : '🌱 Casual';
+
+      statsEl.style.display = 'flex';
+      statsEl.innerHTML = `
+        <div class="go-stat-pill" style="border-color:${eloColor}66; color:${eloColor}">
+          ⚔️ ${eloSign}${eloDelta} ELO${summary.elo_after ? ` (${summary.elo_after})` : ''}
+        </div>
+        <div class="go-stat-pill" style="border-color:rgba(255,209,102,0.45); color:var(--yellow)">
+          🪙 +${summary.coins_earned ?? 0} Coins
+        </div>
+        <div class="go-stat-pill">
+          ${modeName} · Wave ${data.wave ?? ctx.wave}/${data.max_waves ?? 5}
+        </div>
+      `;
+    }
   }
 
   // HUD + turn bookkeeping shared by init, SSE, polling and action responses
   function applyState(data, { announce }) {
     const turnChanged = data.turn_number !== undefined && data.turn_number !== ctx.lastTurnNo;
-    ctx.myTurn = data.current_turn === ctx.side;
+    ctx.myTurn       = data.current_turn === ctx.side;
+    ctx.wave         = data.wave ?? ctx.wave;
+    ctx.maxWaves     = data.max_waves ?? ctx.maxWaves;
+    ctx.waveQuota    = data.wave_quota ?? ctx.waveQuota;
+    ctx.waveDeployed = data.wave_deployed ?? ctx.waveDeployed;
+
+    // Keep board.js state.turn strictly synchronized so card/cell helpers agree!
+    state.turn = data.current_turn === 'plants' ? 'plant' : 'zombie';
+
+    if (!ctx.myTurn) {
+      setShovelMode(false);
+      state.selectedCard = null;
+      clearCardHighlight();
+    }
+
     updateHUD(data);
 
     if (announce && turnChanged && ctx.lastTurnNo !== -1) {
@@ -176,9 +389,9 @@ const Game = (() => {
 
   // ── UNIT SYNC ────────────────────────────────────────────────
   function clearBoard() {
-    state.board = Array.from({ length: 5 }, () => Array(9).fill(null));
-    for (let r = 0; r < 5; r++)
-      for (let c = 0; c < 9; c++)
+    state.board = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++)
         renderCell(r, c);
   }
 
@@ -191,14 +404,17 @@ const Game = (() => {
       if (!def) return;
 
       state.board[u.row_pos][u.col_pos] = {
-        type:  side,
+        type:   side,
         def,
-        hp:    u.hp,
-        maxHp: u.max_hp,
-        id:    u.unit_key + '_' + u.row_pos + '_' + u.col_pos,
+        hp:     u.hp,
+        maxHp:  u.max_hp,
+        slowed: Boolean(u.slowed),
+        id:     `${u.unit_key}_${u.row_pos}_${u.col_pos}`,
       };
       renderCell(u.row_pos, u.col_pos);
     });
+
+    if (ctx.shovelMode) highlightShovelTargets();
   }
 
   function updateHUD(data) {
@@ -206,63 +422,254 @@ const Game = (() => {
       document.getElementById('wave-num').textContent = data.wave;
       state.wave = data.wave;
     }
+    if (data.max_waves) {
+      const maxEl = document.getElementById('wave-max');
+      if (maxEl) maxEl.textContent = data.max_waves;
+    }
 
     if (data.base_hp !== undefined) {
       ctx.baseHp = data.base_hp;
-      const pct = (data.base_hp / 30) * 100;
+      const pct  = Math.max(0, (data.base_hp / 30) * 100);
       document.getElementById('base-hp-fill').style.width = pct + '%';
       document.getElementById('base-hp-val').textContent  = data.base_hp;
       state.baseHp = data.base_hp;
     }
 
-    // Resources are authoritative from the server (own side only)
     if (typeof data.sun   === 'number') state.sun   = data.sun;
     if (typeof data.brain === 'number') state.brain = data.brain;
     updateCounters();
 
+    // Update Zombie wave quota chip
+    const quotaEl = document.getElementById('quota-count');
+    if (quotaEl && data.wave_quota !== undefined) {
+      const left = Math.max(0, data.wave_quota - (data.wave_deployed ?? 0));
+      quotaEl.textContent = `${left} / ${data.wave_quota} left`;
+    }
+
+    // Update PvP Players Pill Bar
+    const plantTag  = document.getElementById('pvp-plant-tag');
+    const zombieTag = document.getElementById('pvp-zombie-tag');
+    if (plantTag && data.plant_player) {
+      const pMe   = ctx.side === 'plants' ? ' (YOU)' : '';
+      const pWarn = data.plant_player.timeouts > 0 ? ` ⚠️${data.plant_player.timeouts}/3` : '';
+      plantTag.textContent = `🌿 ${data.plant_player.username}${pMe}${pWarn}`;
+      plantTag.classList.toggle('active-turn', data.current_turn === 'plants');
+    }
+    if (zombieTag && data.zombie_player) {
+      const zMe   = ctx.side === 'zombies' ? ' (YOU)' : '';
+      const zWarn = data.zombie_player.timeouts > 0 ? ` ⚠️${data.zombie_player.timeouts}/3` : '';
+      zombieTag.textContent = `🧟 ${data.zombie_player.username}${zMe}${zWarn}`;
+      zombieTag.classList.toggle('active-turn', data.current_turn === 'zombies');
+    }
+
     const isMyTurn = data.current_turn === ctx.side;
-    const lbl = document.getElementById('turn-label');
+    const lbl      = document.getElementById('turn-label');
     if (lbl && data.current_turn) {
       let text = isMyTurn ? '⚡ YOUR TURN' : "⏳ OPPONENT'S TURN";
       if (isMyTurn && ctx.side === 'zombies' && data.wave_quota) {
-        text += ` · ${Math.max(0, data.wave_quota - data.wave_deployed)} zombies left to deploy`;
+        const left = Math.max(0, data.wave_quota - (data.wave_deployed ?? 0));
+        text += left > 0 ? ` · ${left} deploy${left === 1 ? '' : 's'} left` : ' · Quota full';
       }
       lbl.textContent = text;
-      lbl.style.color = isMyTurn ? 'var(--g-light)' : 'var(--t-muted)';
+      lbl.style.color = isMyTurn
+        ? (ctx.side === 'plants' ? 'var(--g-light)' : '#e0aaff')
+        : 'var(--t-muted)';
     }
 
-    if (typeof data.time_left === 'number') syncTimer(data.time_left, data.turn_number === 1 ? 60 : 30);
+    // Update End Turn & Shovel button interactivity
+    const endBtn = document.getElementById('end-turn-btn');
+    if (endBtn && !ctx.busy) {
+      endBtn.disabled    = !isMyTurn;
+      endBtn.textContent = isMyTurn ? '⚡ END TURN' : '⏳ WAITING';
+    }
+    const shovelBtn = document.getElementById('shovel-btn');
+    if (shovelBtn) {
+      shovelBtn.disabled = !isMyTurn || ctx.busy;
+    }
+
+    if (typeof data.time_left === 'number') {
+      const limit = data.turn_limit || (data.turn_number === 1 ? 60 : 30);
+      syncTimer(data.time_left, limit);
+    }
 
     updateCardStates();
   }
 
-  // Align board.js's countdown with the server clock
+  // Server-synced 1s local countdown that never goes negative
   function syncTimer(timeLeft, limit) {
-    state.timerLeft = timeLeft;
-    const num  = document.getElementById('timer-num');
+    clearInterval(ctx.uiTimer);
+    clearTimeout(ctx.timeoutProbe);
+
+    ctx.timeLeft    = Math.max(0, Math.round(timeLeft));
+    ctx.turnLimit   = Math.max(1, limit);
+    state.timerLeft = ctx.timeLeft;
+
+    renderTimerValue();
+
     const fill = document.getElementById('timer-fill');
-    if (num) {
-      num.textContent = timeLeft;
-      num.style.color = timeLeft <= 5 ? 'var(--red)' : 'var(--yellow)';
-    }
     if (fill) {
       fill.style.transition = 'none';
-      fill.style.transform  = `scaleX(${Math.min(1, timeLeft / limit)})`;
-      setTimeout(() => {
-        fill.style.transition = `transform ${timeLeft}s linear`;
-        fill.style.transform  = 'scaleX(0)';
-      }, 50);
+      fill.style.transform  = `scaleX(${Math.min(1, ctx.timeLeft / ctx.turnLimit)})`;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          fill.style.transition = `transform ${ctx.timeLeft}s linear`;
+          fill.style.transform  = 'scaleX(0)';
+        });
+      });
+    }
+
+    ctx.uiTimer = setInterval(() => {
+      if (ctx.over) { clearInterval(ctx.uiTimer); return; }
+      ctx.timeLeft    = Math.max(0, ctx.timeLeft - 1);
+      state.timerLeft = ctx.timeLeft;
+      renderTimerValue();
+
+      if (ctx.timeLeft <= 0) {
+        clearInterval(ctx.uiTimer);
+        // Probe state right after server grace window so stalled turns advance promptly
+        ctx.timeoutProbe = setTimeout(pollOnce, 3400);
+      }
+    }, 1000);
+  }
+
+  function renderTimerValue() {
+    const num = document.getElementById('timer-num');
+    if (!num) return;
+    num.textContent = ctx.timeLeft;
+    num.style.color = ctx.timeLeft <= 5 ? 'var(--red)' : 'var(--yellow)';
+  }
+
+  // ── SHOVEL MODE (PLANTS) ─────────────────────────────────────
+  function toggleShovelMode() {
+    if (!ctx.online || ctx.over || ctx.side !== 'plants') return;
+    if (!ctx.myTurn) { gToast('te', '⏳ You can only shovel on your turn!'); return; }
+    setShovelMode(!ctx.shovelMode);
+    if (ctx.shovelMode) {
+      gToast('ti', '🪏 Click a plant to shovel (50% ☀️ refund)');
+    }
+  }
+
+  function setShovelMode(on) {
+    ctx.shovelMode = Boolean(on);
+    const btn = document.getElementById('shovel-btn');
+    if (btn) btn.classList.toggle('active-shovel', ctx.shovelMode);
+
+    document.querySelectorAll('.cell.shovel-target').forEach(el => el.classList.remove('shovel-target'));
+
+    if (ctx.shovelMode) {
+      state.selectedCard = null;
+      clearCardHighlight();
+      highlightShovelTargets();
+    }
+  }
+
+  function highlightShovelTargets() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (state.board[r][c]?.type === 'plant') {
+          getCell(r, c)?.classList.add('shovel-target');
+        }
+      }
+    }
+  }
+
+  async function shovelPlantAt(r, c) {
+    if (ctx.over || ctx.busy) return;
+    if (ctx.side !== 'plants') return;
+    if (!ctx.myTurn) { gToast('te', '⏳ You can only shovel on your turn!'); return; }
+
+    const unit = state.board[r][c];
+    if (!unit || unit.type !== 'plant') {
+      gToast('ti', '🪏 Click one of your plants to shovel it');
+      return;
+    }
+
+    const backup = unit;
+    const beforeSun = state.sun;
+    const estRefund = Math.floor((unit.def.cost || 0) / 2);
+
+    // Optimistic removal
+    state.board[r][c] = null;
+    renderCell(r, c);
+    state.sun += estRefund;
+    updateCounters();
+    setShovelMode(false);
+
+    try {
+      const data = await gameAPI('remove_unit', { match_id: ctx.matchId, row: r, col: c });
+      clearBoard();
+      applyUnits(data.units);
+      applyState(data, { announce: false });
+      floatTextAt(r, c, `+${data.refund ?? estRefund} ☀️`, 'var(--yellow)');
+    } catch (err) {
+      gToast('te', `❌ ${err.message}`);
+      state.board[r][c] = backup;
+      renderCell(r, c);
+      state.sun = beforeSun;
+      updateCounters();
     }
   }
 
   // ── PATCH BOARD.JS ──────────────────────────────────────────
   function patchBoardJS() {
 
-    // ── Place unit ──
+    // ── Card selection (fixes zombie-side selection & enforces wave quota) ──
+    const origSelectCard = window.selectCard;
+    window.selectCard = function (side, id) {
+      if (!ctx.online) { origSelectCard?.(side, id); return; }
+      if (ctx.over || ctx.busy) return;
+
+      const mySide = ctx.side === 'plants' ? 'plant' : 'zombie';
+      if (side !== mySide) {
+        gToast('te', `You are playing as ${ctx.side}!`);
+        return;
+      }
+      if (!ctx.myTurn) {
+        gToast('te', '⏳ Wait for your turn!');
+        return;
+      }
+
+      setShovelMode(false);
+
+      // Toggle off if clicking already selected card
+      if (state.selectedCard && state.selectedCard.side === side && state.selectedCard.id === id) {
+        state.selectedCard = null;
+        clearCardHighlight();
+        return;
+      }
+
+      if (side === 'zombie' && ctx.waveDeployed >= ctx.waveQuota) {
+        gToast('ti', `🌊 Wave ${ctx.wave} deploy allowance full (${ctx.waveQuota}/${ctx.waveQuota})!`);
+        return;
+      }
+
+      const def      = side === 'plant' ? PLANTS[id] : ZOMBIES[id];
+      const resource = side === 'plant' ? state.sun : state.brain;
+      if (!def) return;
+
+      if (resource < def.cost) {
+        gToast('te', `Not enough ${side === 'plant' ? '☀️ Sun' : '💀 Brains'}!`);
+        return;
+      }
+
+      clearCardHighlight();
+      state.selectedCard = { side, id };
+      const el = document.getElementById(`${side === 'plant' ? 'p' : 'z'}card-${id}`);
+      if (el) el.classList.add('active-card');
+      highlightValidCells(side);
+    };
+
+    // ── Place unit or Shovel (server-authoritative, no offline cherrySplash) ──
     const origOnCellClick = window.onCellClick ?? function () {};
     window.onCellClick = async function (r, c) {
       if (!ctx.online) { origOnCellClick(r, c); return; }
-      if (ctx.over)    return;
+      if (ctx.over || ctx.busy) return;
+
+      if (ctx.shovelMode) {
+        await shovelPlantAt(r, c);
+        return;
+      }
+
       if (!ctx.myTurn) { gToast('te', '⏳ Not your turn!'); return; }
       if (!state.selectedCard) return;
 
@@ -270,9 +677,39 @@ const Game = (() => {
       const mySide = ctx.side === 'plants' ? 'plant' : 'zombie';
       if (side !== mySide) { gToast('te', `You are playing as ${ctx.side}!`); return; }
 
-      const before = { sun: state.sun, brain: state.brain };
+      const def      = side === 'plant' ? PLANTS[id] : ZOMBIES[id];
+      const occupied = state.board[r][c];
+      const validCol = (side === 'plant' && c <= 3) || (side === 'zombie' && c >= 5);
 
-      origOnCellClick(r, c);   // optimistic render
+      if (!validCol) {
+        flashInvalid(r, c);
+        gToast('te', side === 'plant' ? '🌿 Plants deploy in columns 1–4!' : '🧟 Zombies deploy in columns 6–9!');
+        return;
+      }
+      if (occupied) {
+        flashInvalid(r, c);
+        gToast('te', '⚠️ Cell already occupied!');
+        return;
+      }
+      if (side === 'zombie' && ctx.waveDeployed >= ctx.waveQuota) {
+        flashInvalid(r, c);
+        gToast('ti', `🌊 Wave ${ctx.wave} allowance used (${ctx.waveQuota}/${ctx.waveQuota})`);
+        return;
+      }
+
+      const before = { sun: state.sun, brain: state.brain, deployed: ctx.waveDeployed };
+
+      // Optimistic render (without triggering board.js offline cherrySplash!)
+      placeUnit(r, c, side, def);
+      if (side === 'plant') state.sun -= def.cost;
+      else {
+        state.brain -= def.cost;
+        ctx.waveDeployed++;
+      }
+      updateCounters();
+      clearCardHighlight();
+      state.selectedCard = null;
+      updateCardStates();
 
       try {
         const data = await gameAPI('place_unit', {
@@ -283,49 +720,50 @@ const Game = (() => {
         applyState(data, { announce: false });
       } catch (err) {
         gToast('te', `❌ ${err.message}`);
-        // Roll back the optimistic placement AND the optimistic cost
         state.board[r][c] = null;
         renderCell(r, c);
-        state.sun   = before.sun;
-        state.brain = before.brain;
+        state.sun        = before.sun;
+        state.brain      = before.brain;
+        ctx.waveDeployed = before.deployed;
         updateCounters();
+        updateCardStates();
+      }
+    };
+
+    // ── Right-click plant shovel (server-authoritative) ──
+    const origRightClick = window.onCellRightClick;
+    window.onCellRightClick = async function (r, c) {
+      if (!ctx.online) { origRightClick?.(r, c); return; }
+      if (ctx.side !== 'plants') return;
+      if (state.board[r][c]?.type === 'plant') {
+        await shovelPlantAt(r, c);
       }
     };
 
     // ── End turn ──
     window.endTurn = async function () {
-      if (!ctx.online || ctx.over) return;
-      // board.js calls endTurn() when its clock hits 0. The server owns timeouts
-      // (and counts missed turns), so don't turn that into a manual end turn.
-      if (state.timerLeft <= 0) return;
+      if (!ctx.online || ctx.over || ctx.busy) return;
+      if (ctx.timeLeft <= 0) return;
       if (!ctx.myTurn) { gToast('te', '⏳ Not your turn!'); return; }
 
+      setShovelMode(false);
+      state.selectedCard = null;
+      clearCardHighlight();
+
       const btn = document.getElementById('end-turn-btn');
+      ctx.busy        = true;
       btn.disabled    = true;
-      btn.textContent = '⏳ Processing...';
+      btn.textContent = '⏳ RESOLVING...';
 
       try {
         const data = await gameAPI('end_turn', { match_id: ctx.matchId });
-
-        if (data.combat_log?.length) animateCombatLog(data.combat_log);
-
-        if (data.game_over) {
-          ctx.over = true;
-          ctx.sse?.close();
-          clearInterval(ctx.pollTimer);
-          setTimeout(() => triggerGameOver(data.winner === ctx.side ? 'win' : 'lose'),
-                     (data.combat_log?.length ?? 0) * 200 + 400);
-          return;
-        }
-
-        clearBoard();
-        applyUnits(data.units);
-        applyState(data, { announce: false });
+        ctx.busy = false;
+        handleIncomingSnapshot(data);
       } catch (err) {
+        ctx.busy = false;
         gToast('te', `❌ ${err.message}`);
-      } finally {
-        btn.disabled    = false;
-        btn.textContent = '⚡ END TURN';
+        btn.disabled    = !ctx.myTurn;
+        btn.textContent = ctx.myTurn ? '⚡ END TURN' : '⏳ WAITING';
       }
     };
 
@@ -335,14 +773,12 @@ const Game = (() => {
         if (confirm('Surrender? 🧟')) triggerGameOver('lose');
         return;
       }
-      if (!confirm('Surrender? Your opponent wins! 🧟')) return;
+      if (ctx.over) return;
+      if (!confirm('Surrender this match? Your opponent will win! 🏳')) return;
 
       try {
-        await gameAPI('surrender', { match_id: ctx.matchId });
-        ctx.over = true;
-        ctx.sse?.close();
-        clearInterval(ctx.pollTimer);
-        triggerGameOver('lose');
+        const data = await gameAPI('surrender', { match_id: ctx.matchId });
+        finishPvPMatch(data);
       } catch (err) {
         gToast('te', `❌ ${err.message}`);
       }
@@ -356,7 +792,8 @@ const Game = (() => {
     window.updateCardStates = function () {
       if (!ctx.online) { orig?.(); return; }
 
-      const mySide = ctx.side === 'plants' ? 'plant' : 'zombie';
+      const mySide    = ctx.side === 'plants' ? 'plant' : 'zombie';
+      const quotaFull = ctx.waveDeployed >= ctx.waveQuota;
 
       Object.values(PLANTS).forEach(p => {
         const el = document.getElementById(`pcard-${p.id}`);
@@ -367,40 +804,110 @@ const Game = (() => {
       Object.values(ZOMBIES).forEach(z => {
         const el = document.getElementById(`zcard-${z.id}`);
         if (!el) return;
-        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'zombie' || state.brain < z.cost);
+        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'zombie' || quotaFull || state.brain < z.cost);
       });
     };
   }
 
-  // ── COMBAT LOG ANIMATION ─────────────────────────────────────
+  // ── COMBAT LOG ANIMATION (replayed on BOTH clients) ──────────
   function animateCombatLog(log) {
-    log.forEach((entry, i) => {
-      setTimeout(() => {
-        if (entry.type === 'attack' || entry.type === 'zombie_attack') {
-          const to = entry.to;
-          const toCell = document.getElementById(`cell-${to.row}-${to.col}`);
-          if (toCell) {
-            toCell.classList.add('flash-damage');
-            setTimeout(() => toCell.classList.remove('flash-damage'), 350);
-            floatDamageAt(to.row, to.col, entry.damage, entry.type === 'attack' ? '#52b788' : '#ff6b78');
+    let step = 0;
+    log.forEach((entry) => {
+      if (entry.type === 'attack') {
+        const delay = step * 180;
+        step++;
+        setTimeout(() => {
+          const plantDef = PLANTS[entry.from?.unit];
+          const proj     = plantDef?.proj;
+          if (proj && entry.from && entry.to) {
+            spawnProjectileBetween(entry.from.row, entry.from.col, entry.to.row, entry.to.col, proj);
           }
+          setTimeout(() => {
+            flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#52b788');
+          }, proj ? 220 : 0);
+        }, delay);
+      } else if (entry.type === 'explode') {
+        const delay = step * 180;
+        step++;
+        setTimeout(() => {
+          floatTextAt(entry.row, entry.col, '🍒💥', '#fb8500');
+        }, delay);
+      } else if (entry.type === 'zombie_attack') {
+        const delay = step * 180;
+        step++;
+        setTimeout(() => {
+          flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#ff6b78');
+        }, delay);
+      } else if (entry.type === 'base_damage') {
+        const delay = step * 180;
+        step++;
+        setTimeout(() => {
+          floatDamageBase(entry.damage);
+          gToast('te', `🏰 Base hit for -${entry.damage} HP!`);
+        }, delay);
+      } else if (entry.type === 'sun_income') {
+        if (ctx.side === 'plants' && entry.amount > 0) {
+          setTimeout(() => {
+            const detail = entry.sunflower_sun > 0
+              ? ` (+${entry.passive_sun}☀️ + ${entry.sunflower_sun}🌻)`
+              : '';
+            gToast('ts', `☀️ +${entry.amount} Sun${detail}`);
+          }, step * 180);
         }
-        if (entry.type === 'base_damage') floatDamageBase(entry.damage);
-        if (entry.type === 'sun_income')  gToast('ts', `🌻 +${entry.amount} ☀️`);
-        if (entry.type === 'wave_cleared') gToast('ts', `🌊 Wave ${entry.wave} cleared!`);
-      }, i * 200);
+      } else if (entry.type === 'wave_cleared') {
+        setTimeout(() => {
+          const next = entry.next_wave || (entry.wave + 1);
+          if (typeof showWaveAnnounce === 'function') showWaveAnnounce(next);
+          const bonusTxt = ctx.side === 'plants' && entry.sun_bonus ? ` (+${entry.sun_bonus} ☀️)` : '';
+          gToast('ts', `🌊 Wave ${entry.wave} cleared! Wave ${next} begins${bonusTxt}`);
+        }, step * 180);
+      }
     });
+
+    return step > 0 ? step * 180 + 320 : 0;
   }
 
-  function floatDamageAt(r, c, dmg, color) {
-    const cell = document.getElementById(`cell-${r}-${c}`);
+  function spawnProjectileBetween(r1, c1, r2, c2, proj) {
+    const fromCell = getCell(r1, c1);
+    const toCell   = getCell(r2, c2);
+    if (!fromCell || !toCell) return;
+
+    const fr = fromCell.getBoundingClientRect();
+    const tr = toCell.getBoundingClientRect();
+    const dx = tr.left - fr.left;
+    const dur = Math.max(0.2, Math.min(0.42, Math.abs(dx) / 900));
+
+    const el = document.createElement('div');
+    el.className   = 'projectile';
+    el.textContent = proj;
+    el.style.left  = (fr.left + fr.width / 2 - 10) + 'px';
+    el.style.top   = (fr.top  + fr.height / 2 - 10) + 'px';
+    el.style.setProperty('--proj-dx',   dx + 'px');
+    el.style.setProperty('--proj-dx50', (dx * 0.5) + 'px');
+    el.style.setProperty('--proj-arc',  '-16px');
+    el.style.setProperty('--proj-dur',  dur + 's');
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), dur * 1000 + 40);
+  }
+
+  function flashCellAndFloat(r, c, text, color) {
+    const cell = getCell(r, c);
+    if (cell) {
+      cell.classList.add('flash-damage');
+      setTimeout(() => cell.classList.remove('flash-damage'), 350);
+    }
+    floatTextAt(r, c, text, color);
+  }
+
+  function floatTextAt(r, c, text, color) {
+    const cell = getCell(r, c);
     if (!cell) return;
     const rect = cell.getBoundingClientRect();
     const el   = document.createElement('div');
     el.className   = 'dmg-float';
-    el.textContent = `-${dmg}`;
+    el.textContent = text;
     el.style.color = color;
-    el.style.left  = (rect.left + rect.width / 2 - 12) + 'px';
+    el.style.left  = (rect.left + rect.width / 2 - 14) + 'px';
     el.style.top   = (rect.top + 10) + 'px';
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 900);
@@ -409,12 +916,12 @@ const Game = (() => {
   function floatDamageBase(dmg) {
     const el = document.createElement('div');
     el.className   = 'dmg-float';
-    el.textContent = `BASE -${dmg}`;
+    el.textContent = `🏰 BASE -${dmg}`;
     el.style.color = 'var(--red)';
-    el.style.left  = '80px';
-    el.style.top   = '80px';
+    el.style.left  = '70px';
+    el.style.top   = '64px';
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 900);
+    setTimeout(() => el.remove(), 950);
   }
 
   // ── HTTP HELPER ──────────────────────────────────────────────
@@ -433,18 +940,11 @@ const Game = (() => {
     return data;
   }
 
-  return { init, ctx };
+  return { init, ctx, toggleShovelMode };
 
 })();
 
 // ── BOOT ────────────────────────────────────────────────────────
-// Wait for board.js DOMContentLoaded to finish, then layer on top
 window.addEventListener('load', () => {
   Game.init();
-
-  document.querySelectorAll('#gameover-overlay button').forEach(btn => {
-    if (btn.textContent.includes('LOBBY')) {
-      btn.onclick = () => { window.location.href = './lobby.html'; };
-    }
-  });
 });

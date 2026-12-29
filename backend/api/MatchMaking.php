@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/../utils/Database.php';
+require_once __DIR__ . '/../service/AuthService.php';
+
 const QUEUE_DIR       = __DIR__ . '/../cache/queue/';
 const MATCH_TTL       = 300;
 const QUEUE_TTL       = 120;
@@ -10,14 +14,15 @@ const ELO_WINDOW_GROW = 50;
 const ELO_WINDOW_MAX  = 400;
 const POLL_TIMEOUT    = 25;
 const POLL_INTERVAL   = 1;
-const CONFIRM_TIMEOUT = 60;
+const CONFIRM_TIMEOUT = 30;
 
 // ── BOOTSTRAP ──────────────────────────────────────────────
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: http://localhost');
+$origin = $_SERVER['HTTP_ORIGIN'] ?? 'http://localhost';
+header("Access-Control-Allow-Origin: {$origin}");
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Requested-With');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
 header('Cache-Control: no-store, no-cache');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
@@ -29,22 +34,27 @@ if (!is_dir(QUEUE_DIR)) {
     mkdir(QUEUE_DIR, 0755, true);
 }
 
-// Read body ONCE here — php://input is a read-once stream
-$body = jsonBody();
-
-// Action comes from: GET param → POST param → JSON body
+$body   = jsonBody();
 $action = $_GET['action'] ?? $_POST['action'] ?? $body['action'] ?? '';
 
-// Route — pass $body explicitly to POST actions
+$db          = Database::getInstance()->getConnection();
+$authService = new AuthService($db);
+
 try {
+    if ($action === 'queue_status') {
+        actionQueueStatus();
+    }
+
+    $player = authenticatePlayer($body, $authService, $db);
+
     match ($action) {
-        'join'         => actionJoin($body),
-        'leave'        => actionLeave($body),
-        'confirm'      => actionConfirm($body),
-        'poll'         => actionPoll(),
-        'queue_status' => actionQueueStatus(),
-        'match_state'  => actionMatchState(),
-        default        => respond(400, ['error' => "Unknown action: {$action}"])
+        'join'        => actionJoin($body, $player),
+        'leave'       => actionLeave($body, $player),
+        'confirm'     => actionConfirm($body, $player),
+        'decline'     => actionDecline($body, $player),
+        'poll'        => actionPoll($player),
+        'match_state' => actionMatchState($player),
+        default       => respond(400, ['error' => "Unknown action: {$action}"])
     };
 } catch (Throwable $e) {
     respond(500, ['error' => 'Server error', 'detail' => $e->getMessage()]);
@@ -52,64 +62,104 @@ try {
 
 
 // ═══════════════════════════════════════════════════════════
+// AUTHENTICATION
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * Verifies the player's JWT and loads canonical username + ELO from DB
+ * so client-supplied identity/ELO values cannot be spoofed.
+ */
+function authenticatePlayer(array $body, AuthService $auth, PDO $db): array
+{
+    $header = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    $token  = '';
+    if (str_starts_with($header, 'Bearer ')) {
+        $token = trim(substr($header, 7));
+    }
+    if ($token === '') {
+        $token = (string)($body['auth_token'] ?? $_GET['auth_token'] ?? $body['token'] ?? $_GET['token'] ?? '');
+    }
+    if ($token === '') {
+        respond(401, ['error' => 'Authentication required']);
+    }
+
+    try {
+        $claims = $auth->verifyToken($token);
+    } catch (Throwable $e) {
+        respond(401, ['error' => 'Invalid or expired session']);
+    }
+
+    $userId = (int)($claims['user_id'] ?? 0);
+    $stmt   = $db->prepare("
+        SELECT id, username, elo_rating, is_active, is_banned
+        FROM users
+        WHERE id = ?
+        LIMIT 1
+    ");
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$row || !(int)$row['is_active'] || (int)$row['is_banned']) {
+        respond(403, ['error' => 'Account unavailable']);
+    }
+
+    return [
+        'user_id'  => (int)$row['id'],
+        'username' => (string)$row['username'],
+        'elo'      => (int)$row['elo_rating'],
+    ];
+}
+
+
+// ═══════════════════════════════════════════════════════════
 // ACTIONS
 // ═══════════════════════════════════════════════════════════
 
-function actionJoin(array $body): void   // ← accepts $body as parameter
+function actionJoin(array $body, array $player): void
 {
-    $userId   = intval($body['user_id']   ?? 0);
-    $username = sanitize($body['username'] ?? '');
-    $elo      = intval($body['elo']        ?? 1200);
-    $mode     = in_array($body['mode'] ?? '', ['casual', 'ranked']) ? $body['mode'] : 'casual';
-    $token    = sanitize($body['token']    ?? '');
+    $userId   = $player['user_id'];
+    $username = $player['username'];
+    $elo      = $player['elo'];
+    $mode     = in_array($body['mode'] ?? '', ['casual', 'ranked'], true) ? $body['mode'] : 'casual';
 
-    if (!$userId || !$username || !$token) {
-        respond(400, ['error' => 'Missing required fields: user_id, username, token']);
-    }
+    // Expire any stale pending (unconfirmed) match for this user before re-queuing
+    clearStalePendingMatches($userId);
 
     $queueFile = queueFile($mode);
+    $queueSize = 0;
 
-    withFileLock($queueFile, function () use ($queueFile, $userId, $username, $elo, $mode, $token) {
-        $queue = readQueue($queueFile);
-        $queue = purgeStale($queue);
-        $queue = array_values(array_filter($queue, fn($e) => $e['user_id'] !== $userId));
+    withFileLock($queueFile, function () use ($queueFile, $userId, $username, $elo, $mode, &$queueSize) {
+        $queue = purgeStale(readQueue($queueFile));
+        $queue = array_values(array_filter($queue, fn($e) => (int)$e['user_id'] !== $userId));
         $queue[] = [
             'user_id'   => $userId,
             'username'  => $username,
             'elo'       => $elo,
             'mode'      => $mode,
-            'token'     => $token,
             'joined_at' => time(),
         ];
         writeQueue($queueFile, $queue);
+        $queueSize = count($queue);
     });
 
     respond(200, [
         'success'    => true,
         'mode'       => $mode,
-        'queue_size' => count(readQueue($queueFile)),
+        'queue_size' => $queueSize,
         'message'    => "Joined {$mode} queue",
     ]);
 }
 
 
-function actionLeave(array $body): void   // ← accepts $body as parameter
+function actionLeave(array $body, array $player): void
 {
-    $userId = intval($body['user_id'] ?? 0);
-    $token  = sanitize($body['token'] ?? '');
-    $mode   = in_array($body['mode'] ?? '', ['casual', 'ranked']) ? $body['mode'] : 'casual';
-
-    if (!$userId || !$token) {
-        respond(400, ['error' => 'Missing user_id or token']);
-    }
-
+    $userId    = $player['user_id'];
+    $mode      = in_array($body['mode'] ?? '', ['casual', 'ranked'], true) ? $body['mode'] : 'casual';
     $queueFile = queueFile($mode);
 
-    withFileLock($queueFile, function () use ($queueFile, $userId, $token) {
+    withFileLock($queueFile, function () use ($queueFile, $userId) {
         $queue = readQueue($queueFile);
-        $queue = array_values(
-            array_filter($queue, fn($e) => !($e['user_id'] === $userId && $e['token'] === $token))
-        );
+        $queue = array_values(array_filter($queue, fn($e) => (int)$e['user_id'] !== $userId));
         writeQueue($queueFile, $queue);
     });
 
@@ -117,80 +167,88 @@ function actionLeave(array $body): void   // ← accepts $body as parameter
 }
 
 
-function actionPoll(): void
+function actionPoll(array $player): void
 {
-    $userId = intval($_GET['user_id'] ?? 0);
-    $token  = sanitize($_GET['token'] ?? '');
-    $mode   = in_array($_GET['mode'] ?? '', ['casual', 'ranked']) ? $_GET['mode'] : 'casual';
+    $userId = $player['user_id'];
+    $mode   = in_array($_GET['mode'] ?? '', ['casual', 'ranked'], true) ? $_GET['mode'] : 'casual';
 
-    if (!$userId || !$token) {
-        respond(400, ['error' => 'Missing user_id or token']);
-    }
-
-    @ob_end_clean();
+    while (ob_get_level() > 0) @ob_end_clean();
     set_time_limit(POLL_TIMEOUT + 5);
 
     $started   = time();
     $queueFile = queueFile($mode);
 
     while (true) {
-        $elapsed = time() - $started;
-        $queue   = readQueue($queueFile);
-        $queue   = purgeStale($queue);
-        writeQueueSafe($queueFile, $queue);
+        if (connection_aborted()) exit();
 
-        $myEntry = findEntry($queue, $userId, $token);
-        if (!$myEntry) {
-            respond(200, ['status' => 'cancelled']);
-        }
+        $elapsed     = time() - $started;
+        $response    = null;
+        $waitSeconds = 0;
+        $eloWindow   = ELO_WINDOW_BASE;
+        $queueCount  = 0;
 
-        $waitSeconds = time() - $myEntry['joined_at'];
+        withFileLock($queueFile, function () use (
+            $queueFile, $userId, $mode,
+            &$response, &$waitSeconds, &$eloWindow, &$queueCount
+        ) {
+            // 1. Check if another polling worker already paired us into a match
+            $existingMatch = findExistingMatch($userId, $mode);
+            if ($existingMatch) {
+                $side = (int)$existingMatch['plant_player']['user_id'] === $userId ? 'plants' : 'zombies';
+                $response = [
+                    'status'   => 'matched',
+                    'match_id' => $existingMatch['match_id'],
+                    'opponent' => $side === 'plants'
+                        ? $existingMatch['zombie_player']
+                        : $existingMatch['plant_player'],
+                    'side'     => $side,
+                    'mode'     => $mode,
+                ];
+                return;
+            }
 
-        $existingMatch = findExistingMatch($userId, $mode);
-        if ($existingMatch) {
-            $side = $existingMatch['plant_player']['user_id'] === $userId ? 'plants' : 'zombies';
-            respond(200, [
-                'status'   => 'matched',
-                'match_id' => $existingMatch['match_id'],
-                'opponent' => $side === 'plants'
-                    ? $existingMatch['zombie_player']
-                    : $existingMatch['plant_player'],
-                'side'     => $side,
-                'mode'     => $mode,
-            ]);
-        }
+            $queue = purgeStale(readQueue($queueFile));
+            writeQueue($queueFile, $queue);
+            $queueCount = count($queue);
 
-        $eloWindow = eloWindow($waitSeconds);
-        $opponent  = findOpponent($queue, $myEntry, $eloWindow);
+            $myEntry = findEntry($queue, $userId);
+            if (!$myEntry) {
+                $response = ['status' => 'cancelled'];
+                return;
+            }
 
-        if ($opponent) {
-            $matchId = createMatch($myEntry, $opponent, $mode);
+            $waitSeconds = time() - (int)$myEntry['joined_at'];
+            $eloWindow   = eloWindow($waitSeconds);
+            $opponent    = findOpponent($queue, $myEntry, $eloWindow);
 
-            withFileLock($queueFile, function () use ($queueFile, $userId, $opponent) {
-                $q = readQueue($queueFile);
+            if ($opponent) {
+                $matchId = createMatch($myEntry, $opponent, $mode);
                 $q = array_values(array_filter(
-                    $q,
-                    fn($e) => $e['user_id'] !== $userId && $e['user_id'] !== $opponent['user_id']
+                    $queue,
+                    fn($e) => (int)$e['user_id'] !== $userId && (int)$e['user_id'] !== (int)$opponent['user_id']
                 ));
                 writeQueue($queueFile, $q);
-            });
 
-            $match = readMatch($matchId);
-            $side  = $match['plant_player']['user_id'] === $userId ? 'plants' : 'zombies';
+                $match = readMatch($matchId);
+                $side  = (int)$match['plant_player']['user_id'] === $userId ? 'plants' : 'zombies';
+                $response = [
+                    'status'   => 'matched',
+                    'match_id' => $matchId,
+                    'opponent' => $side === 'plants' ? $match['zombie_player'] : $match['plant_player'],
+                    'side'     => $side,
+                    'mode'     => $mode,
+                ];
+            }
+        });
 
-            respond(200, [
-                'status'   => 'matched',
-                'match_id' => $matchId,
-                'opponent' => $side === 'plants' ? $match['zombie_player'] : $match['plant_player'],
-                'side'     => $side,
-                'mode'     => $mode,
-            ]);
+        if ($response !== null) {
+            respond(200, $response);
         }
 
         if ($elapsed >= POLL_TIMEOUT) {
             respond(200, [
                 'status'       => 'waiting',
-                'queue_size'   => count($queue),
+                'queue_size'   => $queueCount,
                 'wait_seconds' => $waitSeconds,
                 'elo_window'   => $eloWindow,
             ]);
@@ -215,14 +273,13 @@ function actionQueueStatus(): void
 }
 
 
-function actionConfirm(array $body): void   // ← accepts $body as parameter
+function actionConfirm(array $body, array $player): void
 {
-    $matchId = sanitize($body['match_id'] ?? '');
-    $userId  = intval($body['user_id']    ?? 0);
-    $token   = sanitize($body['token']    ?? '');
+    $matchId = cleanId($body['match_id'] ?? '');
+    $userId  = $player['user_id'];
 
-    if (!$matchId || !$userId || !$token) {
-        respond(400, ['error' => 'Missing match_id, user_id, or token']);
+    if (!$matchId) {
+        respond(400, ['error' => 'Missing match_id']);
     }
 
     $matchFile = matchFile($matchId);
@@ -232,16 +289,27 @@ function actionConfirm(array $body): void   // ← accepts $body as parameter
 
     $result = null;
 
-    withFileLock($matchFile, function () use ($matchFile, $userId, $token, &$result) {
+    withFileLock($matchFile, function () use ($matchFile, $userId, &$result) {
         $match = readJson($matchFile);
-
-        if ($match['status'] === 'expired') {
-            $result = ['error' => 'Match confirmation window expired', 'status' => 'expired'];
+        if (!is_array($match)) {
+            $result = ['error' => 'Corrupt match state'];
             return;
         }
 
-        $isPlant  = $match['plant_player']['user_id']  === $userId;
-        $isZombie = $match['zombie_player']['user_id'] === $userId;
+        if ($match['status'] === 'declined') {
+            $result = ['status' => 'declined', 'match_id' => $match['match_id']];
+            return;
+        }
+
+        if ($match['status'] === 'expired' || (time() - (int)$match['created_at'] > CONFIRM_TIMEOUT && $match['status'] === 'pending')) {
+            $match['status'] = 'expired';
+            writeJson($matchFile, $match);
+            $result = ['status' => 'expired', 'match_id' => $match['match_id']];
+            return;
+        }
+
+        $isPlant  = (int)$match['plant_player']['user_id']  === $userId;
+        $isZombie = (int)$match['zombie_player']['user_id'] === $userId;
 
         if (!$isPlant && !$isZombie) {
             $result = ['error' => 'User not in this match'];
@@ -250,13 +318,6 @@ function actionConfirm(array $body): void   // ← accepts $body as parameter
 
         if ($isPlant)  $match['confirmed']['plants']  = true;
         if ($isZombie) $match['confirmed']['zombies'] = true;
-
-        if (time() - $match['created_at'] > CONFIRM_TIMEOUT) {
-            $match['status'] = 'expired';
-            writeJson($matchFile, $match);
-            $result = ['error' => 'Confirmation window expired', 'status' => 'expired'];
-            return;
-        }
 
         if ($match['confirmed']['plants'] && $match['confirmed']['zombies']) {
             $match['status']     = 'active';
@@ -275,9 +336,52 @@ function actionConfirm(array $body): void   // ← accepts $body as parameter
 }
 
 
-function actionMatchState(): void
+function actionDecline(array $body, array $player): void
 {
-    $matchId = sanitize($_GET['match_id'] ?? '');
+    $matchId = cleanId($body['match_id'] ?? '');
+    $userId  = $player['user_id'];
+
+    if (!$matchId) {
+        respond(400, ['error' => 'Missing match_id']);
+    }
+
+    $matchFile = matchFile($matchId);
+    if (!file_exists($matchFile)) {
+        respond(200, ['success' => true, 'status' => 'expired']);
+    }
+
+    $result = null;
+    withFileLock($matchFile, function () use ($matchFile, $userId, &$result) {
+        $match = readJson($matchFile);
+        if (!is_array($match)) {
+            $result = ['success' => true, 'status' => 'expired'];
+            return;
+        }
+
+        $isPlant  = (int)$match['plant_player']['user_id']  === $userId;
+        $isZombie = (int)$match['zombie_player']['user_id'] === $userId;
+        if (!$isPlant && !$isZombie) {
+            $result = ['error' => 'User not in this match'];
+            return;
+        }
+
+        if ($match['status'] === 'pending') {
+            $match['status']      = 'declined';
+            $match['declined_by'] = $userId;
+            $match['ended_at']    = time();
+            writeJson($matchFile, $match);
+        }
+
+        $result = ['success' => true, 'status' => $match['status']];
+    });
+
+    respond(isset($result['error']) ? 403 : 200, $result);
+}
+
+
+function actionMatchState(array $player): void
+{
+    $matchId = cleanId($_GET['match_id'] ?? '');
     if (!$matchId) {
         respond(400, ['error' => 'Missing match_id']);
     }
@@ -287,7 +391,27 @@ function actionMatchState(): void
         respond(404, ['error' => 'Match not found']);
     }
 
-    respond(200, ['success' => true, 'match' => readMatch($matchId)]);
+    $match = null;
+    withFileLock($matchFile, function () use ($matchFile, &$match) {
+        $m = readJson($matchFile);
+        if (!is_array($m)) return;
+        if ($m['status'] === 'pending' && time() - (int)$m['created_at'] > CONFIRM_TIMEOUT) {
+            $m['status'] = 'expired';
+            writeJson($matchFile, $m);
+        }
+        $match = $m;
+    });
+
+    if (!$match) {
+        respond(404, ['error' => 'Match not found']);
+    }
+
+    $uid = $player['user_id'];
+    if ((int)$match['plant_player']['user_id'] !== $uid && (int)$match['zombie_player']['user_id'] !== $uid) {
+        respond(403, ['error' => 'Not your match']);
+    }
+
+    respond(200, ['success' => true, 'match' => $match]);
 }
 
 
@@ -300,19 +424,19 @@ function findOpponent(array $queue, array $seeker, int $eloWindow): ?array
     $isRanked   = ($seeker['mode'] === 'ranked');
     $candidates = array_filter(
         $queue,
-        fn($e) => $e['user_id'] !== $seeker['user_id']
-               && $e['mode']    === $seeker['mode']
-               && (!$isRanked || abs($e['elo'] - $seeker['elo']) <= $eloWindow)
+        fn($e) => (int)$e['user_id'] !== (int)$seeker['user_id']
+               && $e['mode'] === $seeker['mode']
+               && (!$isRanked || abs((int)$e['elo'] - (int)$seeker['elo']) <= $eloWindow)
     );
 
     if (empty($candidates)) return null;
 
     if ($isRanked) {
         usort($candidates, fn($a, $b) =>
-            abs($a['elo'] - $seeker['elo']) <=> abs($b['elo'] - $seeker['elo'])
+            abs((int)$a['elo'] - (int)$seeker['elo']) <=> abs((int)$b['elo'] - (int)$seeker['elo'])
         );
     } else {
-        usort($candidates, fn($a, $b) => $a['joined_at'] <=> $b['joined_at']);
+        usort($candidates, fn($a, $b) => (int)$a['joined_at'] <=> (int)$b['joined_at']);
     }
 
     return array_values($candidates)[0];
@@ -339,7 +463,7 @@ function createMatch(array $player1, array $player2, string $mode): string
 {
     $matchId = generateUuid();
 
-    if (rand(0, 1)) {
+    if (random_int(0, 1) === 1) {
         [$player1, $player2] = [$player2, $player1];
     }
 
@@ -348,14 +472,14 @@ function createMatch(array $player1, array $player2, string $mode): string
         'mode'         => $mode,
         'status'       => 'pending',
         'plant_player' => [
-            'user_id'  => $player1['user_id'],
+            'user_id'  => (int)$player1['user_id'],
             'username' => $player1['username'],
-            'elo'      => $player1['elo'],
+            'elo'      => (int)$player1['elo'],
         ],
         'zombie_player' => [
-            'user_id'  => $player2['user_id'],
+            'user_id'  => (int)$player2['user_id'],
             'username' => $player2['username'],
-            'elo'      => $player2['elo'],
+            'elo'      => (int)$player2['elo'],
         ],
         'confirmed'  => ['plants' => false, 'zombies' => false],
         'created_at' => time(),
@@ -370,18 +494,47 @@ function createMatch(array $player1, array $player2, string $mode): string
 
 function findExistingMatch(int $userId, string $mode): ?array
 {
+    $now = time();
     foreach (glob(QUEUE_DIR . 'match_*.json') ?: [] as $file) {
         $match = readJson($file);
-        if (!$match) continue;
-        if (!in_array($match['status'] ?? '', ['pending', 'active'])) continue;
-        if ($match['mode'] !== $mode) continue;
-        if (time() - ($match['created_at'] ?? 0) > MATCH_TTL) continue;
+        if (!is_array($match)) continue;
+        $status = $match['status'] ?? '';
+        if (!in_array($status, ['pending', 'active'], true)) continue;
+        if (($match['mode'] ?? '') !== $mode) continue;
 
-        $isPlayer = $match['plant_player']['user_id']  === $userId
-                 || $match['zombie_player']['user_id'] === $userId;
+        $age = $now - (int)($match['created_at'] ?? 0);
+        if ($status === 'pending' && $age > CONFIRM_TIMEOUT) continue;
+        if ($age > MATCH_TTL) continue;
+
+        $isPlayer = (int)($match['plant_player']['user_id'] ?? 0) === $userId
+                 || (int)($match['zombie_player']['user_id'] ?? 0) === $userId;
         if ($isPlayer) return $match;
     }
     return null;
+}
+
+function clearStalePendingMatches(int $userId): void
+{
+    $now = time();
+    foreach (glob(QUEUE_DIR . 'match_*.json') ?: [] as $file) {
+        $match = readJson($file);
+        if (!is_array($match)) continue;
+        if (($match['status'] ?? '') !== 'pending') continue;
+
+        $isPlayer = (int)($match['plant_player']['user_id'] ?? 0) === $userId
+                 || (int)($match['zombie_player']['user_id'] ?? 0) === $userId;
+        if (!$isPlayer) continue;
+
+        if ($now - (int)($match['created_at'] ?? 0) > CONFIRM_TIMEOUT) {
+            withFileLock($file, function () use ($file) {
+                $m = readJson($file);
+                if (is_array($m) && ($m['status'] ?? '') === 'pending') {
+                    $m['status'] = 'expired';
+                    writeJson($file, $m);
+                }
+            });
+        }
+    }
 }
 
 function readMatch(string $matchId): ?array
@@ -395,7 +548,7 @@ function readMatch(string $matchId): ?array
 // QUEUE FILE HELPERS
 // ═══════════════════════════════════════════════════════════
 
-function queueFile(string $mode): string  { return QUEUE_DIR . "{$mode}_queue.json"; }
+function queueFile(string $mode): string    { return QUEUE_DIR . "{$mode}_queue.json"; }
 function matchFile(string $matchId): string { return QUEUE_DIR . "match_{$matchId}.json"; }
 
 function readQueue(string $file): array
@@ -410,21 +563,16 @@ function writeQueue(string $file, array $data): void
     writeJson($file, array_values($data));
 }
 
-function writeQueueSafe(string $file, array $data): void
-{
-    withFileLock($file, fn() => writeQueue($file, $data));
-}
-
 function purgeStale(array $queue): array
 {
     $cutoff = time() - QUEUE_TTL;
-    return array_values(array_filter($queue, fn($e) => ($e['joined_at'] ?? 0) >= $cutoff));
+    return array_values(array_filter($queue, fn($e) => (int)($e['joined_at'] ?? 0) >= $cutoff));
 }
 
-function findEntry(array $queue, int $userId, string $token): ?array
+function findEntry(array $queue, int $userId): ?array
 {
     foreach ($queue as $entry) {
-        if ($entry['user_id'] === $userId && $entry['token'] === $token) return $entry;
+        if ((int)$entry['user_id'] === $userId) return $entry;
     }
     return null;
 }
@@ -474,9 +622,9 @@ function jsonBody(): array
     return is_array($decoded) ? $decoded : $_POST;
 }
 
-function sanitize(string $val): string
+function cleanId(mixed $val): string
 {
-    return htmlspecialchars(trim($val), ENT_QUOTES, 'UTF-8');
+    return preg_replace('/[^a-fA-F0-9\-]/', '', (string)$val) ?? '';
 }
 
 function generateUuid(): string

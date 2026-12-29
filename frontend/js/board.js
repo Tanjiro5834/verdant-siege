@@ -56,6 +56,10 @@ window.addEventListener('DOMContentLoaded', () => {
   state = initState();
   buildGrid();
   buildCards();
+  // In online PvP mode (match_id in URL), game.js owns board state, clock, and sun economy
+  if (new URLSearchParams(window.location.search).has('match_id')) {
+    return;
+  }
   placeMockUnits();
   startTurn('plant');
   startSunDrops();
@@ -267,10 +271,17 @@ function renderCell(r, c) {
   const hpClass = hpPct > 0.6 ? 'hp-high' : hpPct > 0.3 ? 'hp-med' : 'hp-low';
 
   const unitEl = document.createElement('div');
-  unitEl.className = `unit ${unit.def.anim}`;
+  unitEl.className = `unit ${unit.def.anim}${unit.slowed ? ' unit-slowed' : ''}`;
   unitEl.textContent = unit.def.emoji;
-  unitEl.title = `${unit.def.name} HP: ${unit.hp}/${unit.maxHp}`;
+  unitEl.title = `${unit.def.name} HP: ${unit.hp}/${unit.maxHp}${unit.slowed ? ' (Slowed ❄️)' : ''}`;
   if (unit.type === 'zombie') unitEl.style.transform = 'scaleX(-1)'; // face left
+
+  if (unit.slowed) {
+    const chill = document.createElement('span');
+    chill.className = 'unit-chill-badge';
+    chill.textContent = '❄️';
+    cell.appendChild(chill);
+  }
 
   const hpWrap = document.createElement('div');
   hpWrap.className = 'unit-hp-wrap';

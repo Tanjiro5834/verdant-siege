@@ -8,102 +8,105 @@
  *   - Hijacks #btn-casual and #btn-ranked onclick
  *   - Injects queue status UI into the matchmaking section
  *   - Renders the match-found modal (self-contained)
- *   - On confirmation: redirects to game.html?match_id=xxx&side=plants|zombies
+ *   - Supports ?requeue=casual|ranked from board.html "Find New Match"
+ *   - On confirmation: redirects to board.html?match_id=xxx&side=plants|zombies&mode=...
  *
- * Exposes on window: MM.join(), MM.cancel(), MM.confirm()
+ * Exposes on window: MM.join(), MM.cancel(), MM.confirm(), MM.declineMatch()
  */
 
 'use strict';
 
 const MM = (() => {
-  const API_BASE = 'http://localhost/verdant-siege/backend/api/MatchMaking.php';
-  const POLL_RETRY_DELAY = 300;   // ms between poll requests (server holds 25s each)
+  const API_BASE         = '../backend/api/MatchMaking.php';
+  const POLL_RETRY_DELAY = 300;   // ms between poll requests (server holds ~25s each)
   const STATUS_INTERVAL  = 8000;  // ms between queue status refreshes
-  const CONFIRM_SECONDS  = 10;    // countdown in match-found modal
+  const CONFIRM_SECONDS  = 15;    // countdown in match-found modal
 
   let state = {
-    inQueue:       false,
-    mode:          null,       // 'casual' | 'ranked'
-    token:         null,       // session token (generated once per page load)
-    userId:        null,
-    username:      null,
-    elo:           null,
-    queueStart:    null,       // Date.now() when joined
-    waitTimer:     null,       // setInterval ID for elapsed display
-    pollAborted:   false,      // flag to stop poll loop
-    statusTimer:   null,       // setInterval for queue_status polling
-    confirmTimer:  null,       // setInterval for the 10s countdown
+    inQueue:        false,
+    mode:           null,      // 'casual' | 'ranked'
+    authToken:      null,      // JWT from sessionStorage('auth_token')
+    userId:         null,
+    username:       null,
+    elo:            null,
+    queueStart:     null,
+    waitTimer:      null,
+    pollAborted:    false,
+    statusTimer:    null,
+    confirmTimer:   null,
     confirmSeconds: CONFIRM_SECONDS,
     currentMatchId: null,
-    currentSide:   null,
+    currentSide:    null,
+    waitingOpp:     false,
   };
 
+  function refreshIdentity() {
+    state.authToken = sessionStorage.getItem('auth_token') || '';
+    state.userId    = getSessionInt('user_id', 0);
+    state.username  = getSession('username', 'Player');
+    state.elo       = getSessionInt('elo', 1200);
+  }
+
   // ─────────────────────────────────────────────────────────────
-  // INIT — called on DOMContentLoaded
+  // INIT
   // ─────────────────────────────────────────────────────────────
   function init() {
-    // Pull player identity from session / mock
-    state.userId   = getSessionInt('user_id',   1);
-    state.username = getSession('username',      'PlantMaster');
-    state.elo      = getSessionInt('elo',        1200);
-    state.token    = getOrCreateToken();
+    refreshIdentity();
 
-    // Override the existing lobby onclick handlers
     const btnCasual = document.getElementById('btn-casual');
     const btnRanked = document.getElementById('btn-ranked');
     if (btnCasual) btnCasual.onclick = () => join('casual');
     if (btnRanked) btnRanked.onclick = () => join('ranked');
 
-    // Wire cancel button (already in your lobby HTML)
     const cancelEl = document.querySelector('[onclick="cancelSearch()"]');
-    if (cancelEl) cancelEl.onclick = cancel;
+    if (cancelEl) cancelEl.onclick = () => cancel();
 
-    // Inject enhanced queue status row below the searching bar
     injectQueueStatusUI();
-
-    // Inject match-found modal into body
     injectMatchFoundModal();
-
-    // Start passive queue status polling (shows sizes even when not in queue)
     startStatusPolling();
+
+    // Auto-requeue when returning from PvP game-over "Find New Match"
+    const params  = new URLSearchParams(window.location.search);
+    const requeue = params.get('requeue');
+    if (requeue === 'casual' || requeue === 'ranked') {
+      params.delete('requeue');
+      const clean = window.location.pathname + (params.toString() ? `?${params}` : '');
+      window.history.replaceState({}, '', clean);
+      setTimeout(() => join(requeue), 450);
+    }
   }
 
   // ─────────────────────────────────────────────────────────────
   // JOIN QUEUE
   // ─────────────────────────────────────────────────────────────
   async function join(mode) {
+    refreshIdentity();
+    if (!state.authToken) {
+      showToast('error', '⚠️ Please sign in to queue for PvP');
+      window.location.href = './login.html';
+      return;
+    }
+
     if (state.inQueue) {
-      // If clicking same button, treat as cancel
-      if (state.mode === mode) { cancel(); return; }
-      // Switching modes — cancel current first
+      if (state.mode === mode) { await cancel(); return; }
       await cancel(true);
     }
 
-    state.mode      = mode;
-    state.inQueue   = true;
-    state.queueStart = Date.now();
+    state.mode        = mode;
+    state.inQueue     = true;
+    state.queueStart  = Date.now();
     state.pollAborted = false;
 
     setUISearching(mode);
     startWaitTimer();
 
     try {
-      const res = await api('join', {
-        user_id:  state.userId,
-        username: state.username,
-        elo:      state.elo,
-        mode,
-        token:    state.token,
-      });
-
+      const res = await api('join', { mode });
       if (!res.success) throw new Error(res.error || 'Failed to join queue');
 
       showToast('info', `${mode === 'casual' ? '🌱' : '🏆'} Joined ${mode} queue!`);
       updateQueueCount(mode, res.queue_size);
-
-      // Start the long-poll loop
       pollLoop();
-
     } catch (err) {
       cancelCleanup();
       showToast('error', `❌ ${err.message}`);
@@ -118,15 +121,10 @@ const MM = (() => {
 
     state.pollAborted = true;
     const mode = state.mode;
-
     cancelCleanup();
 
     try {
-      await api('leave', {
-        user_id: state.userId,
-        token:   state.token,
-        mode,
-      });
+      await api('leave', { mode });
     } catch (_) { /* fire-and-forget */ }
 
     if (!silent) showToast('info', '🌿 Search cancelled');
@@ -136,33 +134,35 @@ const MM = (() => {
   // CONFIRM MATCH
   // ─────────────────────────────────────────────────────────────
   async function confirm() {
+    if (!state.currentMatchId || state.waitingOpp) return;
+    const mode = state.mode;
+
     try {
-      const res = await api('confirm', {
-        match_id: state.currentMatchId,
-        user_id:  state.userId,
-        token:    state.token,
-      });
+      const res = await api('confirm', { match_id: state.currentMatchId });
+
+      if (res.status === 'declined') {
+        closeMatchFoundModal();
+        showToast('info', '🌿 Opponent declined — re-queuing...');
+        await join(mode);
+        return;
+      }
 
       if (res.status === 'expired') {
         closeMatchFoundModal();
         showToast('error', '⏰ Confirmation window expired — re-queuing...');
-        await join(state.mode);
+        await join(mode);
         return;
       }
 
       if (res.status === 'active') {
-        // Both players confirmed → go to game
         clearConfirmTimer();
-        redirectToGame(state.currentMatchId, state.currentSide, state.mode);
+        redirectToGame(state.currentMatchId, state.currentSide, mode);
         return;
       }
 
-      // Waiting for opponent to confirm
+      state.waitingOpp = true;
       setConfirmBtn('Waiting for opponent... 🌱', true);
-
-      // Keep polling match_state until both confirmed or expired
-      waitForOpponent();
-
+      waitForOpponent(mode);
     } catch (err) {
       showToast('error', `❌ ${err.message}`);
     }
@@ -175,34 +175,34 @@ const MM = (() => {
     while (state.inQueue && !state.pollAborted) {
       try {
         const params = new URLSearchParams({
-          action:  'poll',
-          user_id: state.userId,
-          token:   state.token,
-          mode:    state.mode,
+          action: 'poll',
+          mode:   state.mode,
         });
 
-        // Each request holds connection for ~25s server-side
         const res = await fetchWithTimeout(
           `${API_BASE}?${params}`,
-          { method: 'GET' },
-          28000   // client-side abort after 28s (> server's 25s)
+          {
+            method:  'GET',
+            headers: authHeaders(),
+          },
+          28000
         );
 
         if (state.pollAborted) break;
 
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
         switch (data.status) {
           case 'matched':
             handleMatchFound(data);
-            return; // stop loop
+            return;
 
           case 'waiting':
             updateQueueStatus(data);
             break;
 
           case 'cancelled':
-            // Server purged our entry (stale)
             cancelCleanup();
             showToast('info', '🌿 Queue entry expired — re-join to search');
             return;
@@ -210,16 +210,14 @@ const MM = (() => {
           default:
             console.warn('[MM] Unknown poll status:', data.status);
         }
-
       } catch (err) {
         if (state.pollAborted) break;
         if (err.name === 'AbortError') {
-          // Network timeout — just re-poll
           await sleep(POLL_RETRY_DELAY);
           continue;
         }
         console.error('[MM] Poll error:', err);
-        await sleep(2000); // back-off on unexpected errors
+        await sleep(2000);
       }
 
       await sleep(POLL_RETRY_DELAY);
@@ -230,81 +228,90 @@ const MM = (() => {
   // MATCH FOUND HANDLER
   // ─────────────────────────────────────────────────────────────
   function handleMatchFound(data) {
-    state.inQueue       = false;
-    state.pollAborted   = true;
+    refreshIdentity();
+    state.inQueue        = false;
+    state.pollAborted    = true;
     state.currentMatchId = data.match_id;
-    state.currentSide   = data.side;
+    state.currentSide    = data.side;
+    state.waitingOpp     = false;
 
     stopWaitTimer();
     setUIIdle();
 
-    // Populate and show modal
     const opponent = data.opponent;
     setEl('mf-mode',     data.mode === 'ranked' ? '🏆 Ranked Match' : '🌱 Casual Match');
-    setEl('mf-opponent', opponent?.username ?? 'Unknown');
+    setElSafe('mf-opponent', opponent?.username ?? 'Unknown');
     setEl('mf-your-side',
       data.side === 'plants'
-        ? '🌿 You play as <strong>Plants</strong>'
-        : '🧟 You play as <strong>Zombies</strong>'
+        ? '🌿 You play as <strong>Plants</strong> (Defend Left)'
+        : '🧟 You play as <strong>Zombies</strong> (Attack Right)'
     );
-    setEl('mf-elo-diff',
-      data.mode === 'ranked' && opponent?.elo
-        ? `ELO: ${opponent.elo} (${delta(state.elo, opponent.elo)})`
+    setElSafe('mf-elo-diff',
+      opponent?.elo
+        ? `Opponent ELO: ${opponent.elo} (${delta(state.elo, opponent.elo)})`
         : ''
     );
 
+    setConfirmBtn('✅ ACCEPT', false);
     showMatchFoundModal();
     startConfirmCountdown();
     showToast('success', '🌻 Match found! Confirm to battle!');
   }
 
   // ─────────────────────────────────────────────────────────────
-  // WAIT FOR OPPONENT CONFIRMATION (after you've confirmed)
+  // WAIT FOR OPPONENT CONFIRMATION
   // ─────────────────────────────────────────────────────────────
-  async function waitForOpponent() {
-    for (let i = 0; i < 12; i++) { // max 12 × 1s = 12s
+  async function waitForOpponent(mode) {
+    const matchId = state.currentMatchId;
+    for (let i = 0; i < 22; i++) {
       await sleep(1000);
-      if (!state.currentMatchId) return; // modal closed / cancelled
+      if (!state.currentMatchId || state.currentMatchId !== matchId) return;
 
       try {
-        const params = new URLSearchParams({ action: 'match_state', match_id: state.currentMatchId });
-        const res  = await fetch(`${API_BASE}?${params}`);
-        const data = await res.json();
+        const params = new URLSearchParams({ action: 'match_state', match_id: matchId });
+        const res    = await fetch(`${API_BASE}?${params}`, { headers: authHeaders() });
+        const data   = await res.json();
 
-        if (!data.success) return;
+        if (!data.success) continue;
 
         if (data.match.status === 'active') {
           clearConfirmTimer();
-          redirectToGame(state.currentMatchId, state.currentSide, state.mode);
+          redirectToGame(matchId, state.currentSide, mode);
+          return;
+        }
+        if (data.match.status === 'declined') {
+          closeMatchFoundModal();
+          showToast('info', '🌿 Opponent declined — re-queuing...');
+          await join(mode);
           return;
         }
         if (data.match.status === 'expired') {
           closeMatchFoundModal();
           showToast('error', '⏰ Opponent didn\'t confirm — re-queuing...');
-          await join(state.mode);
+          await join(mode);
           return;
         }
-      } catch (_) { /* network blip — keep polling */ }
+      } catch (_) { /* transient blip */ }
     }
-    // Timed out waiting
+
     closeMatchFoundModal();
     showToast('error', '⏰ Confirmation timed out — re-queuing...');
-    await join(state.mode);
+    await join(mode);
   }
 
   // ─────────────────────────────────────────────────────────────
   // REDIRECT
   // ─────────────────────────────────────────────────────────────
   function redirectToGame(matchId, side, mode) {
-    const url = `./board.html?match_id=${encodeURIComponent(matchId)}&side=${side}&mode=${mode}`;
+    const url = `./board.html?match_id=${encodeURIComponent(matchId)}&side=${encodeURIComponent(side)}&mode=${encodeURIComponent(mode)}`;
     window.location.href = url;
   }
 
   // ─────────────────────────────────────────────────────────────
-  // QUEUE STATUS POLLING (passive, always-on)
+  // QUEUE STATUS POLLING
   // ─────────────────────────────────────────────────────────────
   function startStatusPolling() {
-    fetchQueueStatus(); // immediate
+    fetchQueueStatus();
     state.statusTimer = setInterval(fetchQueueStatus, STATUS_INTERVAL);
   }
 
@@ -317,22 +324,18 @@ const MM = (() => {
   }
 
   function updateWaitBadges(data) {
-    // Update the static wait badges on the match buttons
     const casualBadge = document.querySelector('#btn-casual .wait-badge');
     const rankedBadge = document.querySelector('#btn-ranked .wait-badge');
 
     if (casualBadge) {
-      const w = data.casual_wait_est;
-      casualBadge.textContent = `⚡ ${formatWait(w)} wait · ${data.casual_count} in queue`;
+      casualBadge.textContent = `⚡ ${formatWait(data.casual_wait_est)} wait · ${data.casual_count} in queue`;
     }
     if (rankedBadge) {
-      const w = data.ranked_wait_est;
-      rankedBadge.textContent = `⏳ ${formatWait(w)} wait · ${data.ranked_count} in queue`;
+      rankedBadge.textContent = `⏳ ${formatWait(data.ranked_wait_est)} wait · ${data.ranked_count} in queue`;
     }
 
-    // Also update the injected status indicators
-    setElSafe('mm-status-casual', `${data.casual_count} in queue · ~${formatWait(data.casual_wait_est)}`);
-    setElSafe('mm-status-ranked', `${data.ranked_count} in queue · ~${formatWait(data.ranked_wait_est)}`);
+    setElSafe('mm-status-casual', `${data.casual_count} in queue · ${formatWait(data.casual_wait_est)}`);
+    setElSafe('mm-status-ranked', `${data.ranked_count} in queue · ${formatWait(data.ranked_wait_est)}`);
   }
 
   function updateQueueStatus(data) {
@@ -340,15 +343,12 @@ const MM = (() => {
       updateQueueCount(state.mode, data.queue_size);
     }
     setElSafe('mm-elo-window',
-      state.mode === 'ranked'
-        ? `ELO window: ±${data.elo_window ?? '—'}`
-        : ''
+      state.mode === 'ranked' ? `ELO window: ±${data.elo_window ?? '—'}` : ''
     );
   }
 
   function updateQueueCount(mode, count) {
-    const id = `mm-status-${mode}`;
-    setElSafe(id, `${count} in ${mode} queue`);
+    setElSafe(`mm-status-${mode}`, `${count} in ${mode} queue`);
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -367,7 +367,7 @@ const MM = (() => {
   function updateWaitDisplay() {
     if (!state.queueStart) return;
     const elapsed = Math.floor((Date.now() - state.queueStart) / 1000);
-    const label = document.getElementById('search-label');
+    const label   = document.getElementById('search-label');
     if (label) {
       const modeLabel = state.mode === 'ranked' ? '🏆 Ranked' : '🌱 Casual';
       label.textContent = `${modeLabel} — Searching ${formatElapsed(elapsed)}…`;
@@ -376,6 +376,7 @@ const MM = (() => {
   }
 
   function startConfirmCountdown() {
+    clearConfirmTimer();
     state.confirmSeconds = CONFIRM_SECONDS;
     updateConfirmTimer();
     state.confirmTimer = setInterval(() => {
@@ -383,10 +384,9 @@ const MM = (() => {
       updateConfirmTimer();
       if (state.confirmSeconds <= 0) {
         clearConfirmTimer();
-        // Auto-decline — close modal and requeue
-        closeMatchFoundModal();
-        showToast('info', '⏰ No response — back to queue');
-        join(state.mode);
+        if (!state.waitingOpp) {
+          declineMatch(true);
+        }
       }
     }, 1000);
   }
@@ -394,12 +394,11 @@ const MM = (() => {
   function updateConfirmTimer() {
     const bar   = document.getElementById('mf-timer-fill');
     const label = document.getElementById('mf-timer-num');
-    if (bar)   bar.style.width = ((state.confirmSeconds / CONFIRM_SECONDS) * 100) + '%';
-    if (label) label.textContent = state.confirmSeconds;
-
-    // Urgency colour: red below 4s
+    const secs  = Math.max(0, state.confirmSeconds);
+    if (bar)   bar.style.width = ((secs / CONFIRM_SECONDS) * 100) + '%';
+    if (label) label.textContent = secs;
     if (bar) {
-      bar.style.background = state.confirmSeconds <= 3
+      bar.style.background = secs <= 4
         ? 'var(--red)'
         : 'linear-gradient(90deg, var(--g-light), var(--yellow))';
     }
@@ -423,7 +422,6 @@ const MM = (() => {
     if (status) status.style.display = 'flex';
     if (other)  { other.style.opacity = '0.4'; other.style.pointerEvents = 'none'; }
 
-    // Show elapsed row
     showEl('mm-elapsed-row');
   }
 
@@ -452,16 +450,14 @@ const MM = (() => {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // DOM INJECTION — Queue status row
+  // DOM INJECTION — Queue status row & Match Found Modal
   // ─────────────────────────────────────────────────────────────
   function injectQueueStatusUI() {
-    // Find the matchmaking glass card
     const mmSection = document.querySelector('.glass-green');
     if (!mmSection) return;
 
     const html = `
       <div id="mm-extra-ui" style="margin-top:4px;">
-        <!-- Live queue counts row -->
         <div style="display:flex; gap:12px; margin-bottom:8px;">
           <div style="flex:1; display:flex; align-items:center; gap:7px; padding:6px 12px;
                border-radius:10px; background:rgba(82,183,136,0.1); border:1px solid rgba(82,183,136,0.2)">
@@ -477,7 +473,6 @@ const MM = (() => {
           </div>
         </div>
 
-        <!-- Elapsed + ELO window (hidden until searching) -->
         <div id="mm-elapsed-row" style="display:none; justify-content:space-between; align-items:center;
              padding:5px 10px; border-radius:10px; background:rgba(255,255,255,0.04);
              border:1px solid rgba(255,255,255,0.07); margin-top:4px;">
@@ -491,13 +486,9 @@ const MM = (() => {
       </div>
     `;
 
-    // Insert after the mode chip row (last child of mm section)
     mmSection.insertAdjacentHTML('beforeend', html);
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // DOM INJECTION — Match Found Modal
-  // ─────────────────────────────────────────────────────────────
   function injectMatchFoundModal() {
     const modal = document.createElement('div');
     modal.id = 'match-found-modal';
@@ -522,7 +513,6 @@ const MM = (() => {
         text-align: center;
       " id="mf-box">
 
-        <!-- Pulse ring -->
         <div style="position:relative; display:inline-block; margin-bottom:16px;">
           <div style="
             width:80px; height:80px; border-radius:50%;
@@ -533,29 +523,25 @@ const MM = (() => {
           ">⚔️</div>
         </div>
 
-        <!-- Mode label -->
         <p id="mf-mode" style="
           font-family:'Nunito',sans-serif; font-size:0.72rem; font-weight:800;
           letter-spacing:2px; text-transform:uppercase;
           color:rgba(254,250,224,0.5); margin-bottom:6px;
         "></p>
 
-        <!-- Match Found title -->
         <h2 style="
           font-family:'Luckiest Guy',cursive; font-size:2rem; letter-spacing:2px;
           color:#ffd166; text-shadow:0 0 24px rgba(255,209,102,0.5);
           margin-bottom:4px;
         ">MATCH FOUND!</h2>
 
-        <!-- Opponent -->
         <p style="font-family:'Nunito',sans-serif; font-size:0.9rem; font-weight:700;
            color:rgba(254,250,224,0.7); margin-bottom:2px;">
           VS <span id="mf-opponent" style="color:#fff; font-size:1rem;"></span>
         </p>
         <p id="mf-elo-diff" style="font-family:'Nunito',sans-serif; font-size:0.72rem;
-           color:rgba(254,250,224,0.4); margin-bottom:12px;"></p>
+           color:rgba(254,250,224,0.45); margin-bottom:12px;"></p>
 
-        <!-- Side assignment -->
         <div style="
           padding:10px 20px; border-radius:14px; margin-bottom:20px;
           background:rgba(82,183,136,0.12); border:1px solid rgba(82,183,136,0.25);
@@ -565,7 +551,6 @@ const MM = (() => {
           <span id="mf-your-side"></span>
         </div>
 
-        <!-- Countdown timer -->
         <div style="margin-bottom:20px;">
           <div style="height:6px; background:rgba(255,255,255,0.1); border-radius:999px; overflow:hidden; margin-bottom:6px;">
             <div id="mf-timer-fill" style="
@@ -575,11 +560,10 @@ const MM = (() => {
             "></div>
           </div>
           <p style="font-family:'Luckiest Guy',cursive; font-size:1.6rem; color:#ffd166;">
-            <span id="mf-timer-num">10</span>s
+            <span id="mf-timer-num">15</span>s
           </p>
         </div>
 
-        <!-- Action buttons -->
         <div style="display:flex; gap:12px; justify-content:center;">
           <button id="mf-confirm-btn" onclick="MM.confirm()" style="
             flex:1; padding:13px; border-radius:14px;
@@ -626,6 +610,7 @@ const MM = (() => {
   function closeMatchFoundModal() {
     clearConfirmTimer();
     state.currentMatchId = null;
+    state.waitingOpp     = false;
     const modal = document.getElementById('match-found-modal');
     const box   = document.getElementById('mf-box');
     if (!modal) return;
@@ -637,42 +622,54 @@ const MM = (() => {
   function setConfirmBtn(text, disabled = false) {
     const btn = document.getElementById('mf-confirm-btn');
     if (!btn) return;
-    btn.textContent = text;
-    btn.disabled    = disabled;
+    btn.textContent   = text;
+    btn.disabled      = disabled;
     btn.style.opacity = disabled ? '0.6' : '1';
     btn.style.cursor  = disabled ? 'not-allowed' : 'pointer';
   }
 
   // ─────────────────────────────────────────────────────────────
-  // DECLINE (from modal)
+  // DECLINE
   // ─────────────────────────────────────────────────────────────
-  function declineMatch() {
+  async function declineMatch(timedOut = false) {
+    const matchId = state.currentMatchId;
     clearConfirmTimer();
     closeMatchFoundModal();
-    showToast('info', '🌿 Match declined');
-    // Don't re-queue automatically — let the player choose
+
+    if (matchId) {
+      try {
+        await api('decline', { match_id: matchId });
+      } catch (_) { /* best effort */ }
+    }
+
+    showToast('info', timedOut ? '⏰ Match confirmation expired' : '🌿 Match declined');
   }
 
   // ─────────────────────────────────────────────────────────────
   // HTTP HELPERS
   // ─────────────────────────────────────────────────────────────
+  function authHeaders() {
+    refreshIdentity();
+    const h = { 'Content-Type': 'application/json' };
+    if (state.authToken) h['Authorization'] = `Bearer ${state.authToken}`;
+    return h;
+  }
+
   async function api(action, body = null) {
     const opts = {
-      method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json' },
+      method:      body ? 'POST' : 'GET',
+      headers:     authHeaders(),
       credentials: 'include',
     };
     if (body) {
       body.action = action;
       opts.body   = JSON.stringify(body);
     }
-    const url = body
-      ? API_BASE
-      : `${API_BASE}?action=${action}`;
-
-    const res = await fetch(url, opts);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.json();
+    const url  = body ? API_BASE : `${API_BASE}?action=${action}`;
+    const res  = await fetch(url, opts);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
   }
 
   async function fetchWithTimeout(url, opts, ms) {
@@ -686,7 +683,7 @@ const MM = (() => {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // DOM UTILS
+  // DOM & FORMAT UTILS
   // ─────────────────────────────────────────────────────────────
   function setEl(id, html) {
     const el = document.getElementById(id);
@@ -708,9 +705,6 @@ const MM = (() => {
     if (el) el.style.display = 'none';
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // FORMAT HELPERS
-  // ─────────────────────────────────────────────────────────────
   function formatElapsed(secs) {
     if (secs < 60) return `${secs}s`;
     return `${Math.floor(secs / 60)}m ${secs % 60}s`;
@@ -727,9 +721,6 @@ const MM = (() => {
     return d > 0 ? `+${d}` : `${d}`;
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // SESSION STORAGE (replace with JWT claims later)
-  // ─────────────────────────────────────────────────────────────
   function getSession(key, fallback) {
     return sessionStorage.getItem(key) ?? fallback;
   }
@@ -739,21 +730,9 @@ const MM = (() => {
     return v ? parseInt(v, 10) : fallback;
   }
 
-  function getOrCreateToken() {
-    let tok = sessionStorage.getItem('mm_token');
-    if (!tok) {
-      tok = crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now();
-      sessionStorage.setItem('mm_token', tok);
-    }
-    return tok;
-  }
-
-  // ─────────────────────────────────────────────────────────────
-  // TOAST  (delegates to lobby.js if available, else fallback)
-  // ─────────────────────────────────────────────────────────────
   function showToast(type, msg) {
     if (typeof toast === 'function') {
-      toast(type, msg); // lobby.js function
+      toast(type, msg);
       return;
     }
     const icons = { success: '🌱', error: '💀', info: '🌻' };
@@ -777,16 +756,9 @@ const MM = (() => {
     return new Promise(r => setTimeout(r, ms));
   }
 
-  // ─────────────────────────────────────────────────────────────
-  // PUBLIC API
-  // ─────────────────────────────────────────────────────────────
   return { init, join, cancel, confirm, declineMatch, closeMatchFoundModal };
+})();
 
-})(); // end IIFE
-
-// ─────────────────────────────────────────────────────────────
-// BOOT
-// ─────────────────────────────────────────────────────────────
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', MM.init);
 } else {

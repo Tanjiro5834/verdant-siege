@@ -1,7 +1,7 @@
 // ══════════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════════
-const LOBBY_API = "http://localhost/verdant-siege/backend/api/Lobby.php";
+const LOBBY_API = "../backend/api/Lobby.php";
 
 // ══════════════════════════════════════════════
 // MOCK DATA (friends + chat stay mock for now)

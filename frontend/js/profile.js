@@ -1,8 +1,8 @@
 // ══════════════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════════════
-const API      = 'http://localhost/verdant-siege/backend/api/UserProfile.php';
-const AUTH_API = 'http://localhost/verdant-siege/backend/api/Auth.php';
+const API      = '../backend/api/UserProfile.php';
+const AUTH_API = '../backend/api/Auth.php';
 const token    = sessionStorage.getItem('auth_token');
 
 let profile = null;

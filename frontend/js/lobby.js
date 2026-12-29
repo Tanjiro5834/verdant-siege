@@ -209,26 +209,30 @@ function useMockFallback() {
 // UPDATE USER UI
 // ══════════════════════════════════════════════
 function updateUserUI(user) {
-  // Navbar username
-  const navName = document.querySelector(
-    'button[onclick*="profile.html"] span',
-  );
-  if (navName) navName.textContent = user.display_name || user.username;
+  const displayName = user.display_name || user.username;
+  const elo         = Number(user.elo_rating) || 1200;
+
+  // Navbar username & avatar
+  const navName = document.getElementById("nav-username")
+    || document.querySelector('button[onclick*="profile.html"] span');
+  if (navName) navName.textContent = displayName;
+
+  const navAvatar = document.getElementById("nav-avatar");
+  if (navAvatar && user.avatar_url) {
+    navAvatar.innerHTML = `<img src="${user.avatar_url}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.parentElement.textContent='🌻'" />`;
+  }
 
   // Navbar coins
   const coinEl = document.getElementById("coin-count");
   if (coinEl) coinEl.textContent = Number(user.coins).toLocaleString();
 
   // Profile card username
-  const profileName = document
-    .querySelector(".avatar-inner")
-    ?.closest("div[style]")
-    ?.nextElementSibling?.querySelector("p");
-  if (profileName) profileName.textContent = user.display_name || user.username;
+  const profileName = document.getElementById("profile-username");
+  if (profileName) profileName.textContent = displayName;
 
   // Rank badge
-  const rankBadge = document.querySelector(".rank-badge");
-  if (rankBadge) rankBadge.textContent = `⚔️ ${eloToRank(user.elo_rating)}`;
+  const rankBadge = document.getElementById("profile-rank") || document.querySelector(".rank-badge");
+  if (rankBadge) rankBadge.textContent = `⚔️ ${eloToRank(elo)} · ${elo}`;
 
   // Stats
   const statVals = document.querySelectorAll(".stat-val");
@@ -245,24 +249,36 @@ function updateUserUI(user) {
     statVals[2].style.color = "var(--yellow)";
   }
 
-  // XP bar
-  const xpPct = ((user.elo_rating % 100) / 100) * 100;
-  const level = Math.floor(user.elo_rating / 100);
+  // Level & ELO/XP bar (consistent with profile.js: 100 ELO per level)
+  const level    = Math.max(1, Math.floor(elo / 100));
+  const xpInTier = elo % 100;
+  const xpPct    = xpInTier;
+  const toNext   = 100 - xpInTier;
+
+  const lvlEl     = document.getElementById("profile-level");
+  const xpTextEl  = document.getElementById("profile-xp-text");
+  const nextLvlEl = document.getElementById("profile-next-lvl");
+  if (lvlEl)     lvlEl.textContent     = `LVL ${level}`;
+  if (xpTextEl)  xpTextEl.textContent  = `${xpInTier} / 100 XP (${elo.toLocaleString()} ELO)`;
+  if (nextLvlEl) nextLvlEl.textContent = `${toNext} ELO to Level ${level + 1}`;
+
   const xpBar = document.getElementById("xp-bar");
-  if (xpBar)
+  if (xpBar) {
     setTimeout(() => {
       xpBar.style.width = xpPct + "%";
-    }, 400);
+    }, 300);
+  }
 
   // Avatar
-  const avatarInner = document.querySelector(".avatar-inner");
+  const avatarInner = document.getElementById("profile-avatar") || document.querySelector(".avatar-inner");
   if (avatarInner && user.avatar_url) {
     avatarInner.innerHTML = `<img src="${user.avatar_url}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.parentElement.textContent='🌻'" />`;
   }
 
   // Refresh sessionStorage
+  sessionStorage.setItem("user_id", user.id);
   sessionStorage.setItem("username", user.username);
-  sessionStorage.setItem("elo", user.elo_rating);
+  sessionStorage.setItem("elo", elo);
   sessionStorage.setItem("coins", user.coins);
 }
 
@@ -274,7 +290,7 @@ function buildMatchHistory(matches) {
   cont.innerHTML = "";
 
   if (!matches || matches.length === 0) {
-    cont.innerHTML = `<p style="font-family:'Nunito',sans-serif;font-size:0.82rem;color:rgba(254,250,224,0.4);text-align:center;padding:20px">No matches yet — go play! 🌱</p>`;
+    cont.innerHTML = `<p style="font-family:'Baloo 2',sans-serif;font-size:0.82rem;color:rgba(254,250,224,0.4);text-align:center;padding:20px">No matches yet — go play! 🌱</p>`;
     return;
   }
 

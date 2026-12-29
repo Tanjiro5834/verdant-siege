@@ -443,7 +443,7 @@ const Game = (() => {
     const quotaEl = document.getElementById('quota-count');
     if (quotaEl && data.wave_quota !== undefined) {
       const left = Math.max(0, data.wave_quota - (data.wave_deployed ?? 0));
-      quotaEl.textContent = `${left} / ${data.wave_quota} left`;
+      quotaEl.textContent = left > 0 ? `${left}/${data.wave_quota} deploys` : `0/${data.wave_quota} full`;
     }
 
     // Update PvP Players Pill Bar
@@ -453,24 +453,21 @@ const Game = (() => {
       const pMe   = ctx.side === 'plants' ? ' (YOU)' : '';
       const pWarn = data.plant_player.timeouts > 0 ? ` ⚠️${data.plant_player.timeouts}/3` : '';
       plantTag.textContent = `🌿 ${data.plant_player.username}${pMe}${pWarn}`;
+      plantTag.title       = `${data.plant_player.username} (ELO ${data.plant_player.elo})`;
       plantTag.classList.toggle('active-turn', data.current_turn === 'plants');
     }
     if (zombieTag && data.zombie_player) {
       const zMe   = ctx.side === 'zombies' ? ' (YOU)' : '';
       const zWarn = data.zombie_player.timeouts > 0 ? ` ⚠️${data.zombie_player.timeouts}/3` : '';
       zombieTag.textContent = `🧟 ${data.zombie_player.username}${zMe}${zWarn}`;
+      zombieTag.title       = `${data.zombie_player.username} (ELO ${data.zombie_player.elo})`;
       zombieTag.classList.toggle('active-turn', data.current_turn === 'zombies');
     }
 
     const isMyTurn = data.current_turn === ctx.side;
     const lbl      = document.getElementById('turn-label');
     if (lbl && data.current_turn) {
-      let text = isMyTurn ? '⚡ YOUR TURN' : "⏳ OPPONENT'S TURN";
-      if (isMyTurn && ctx.side === 'zombies' && data.wave_quota) {
-        const left = Math.max(0, data.wave_quota - (data.wave_deployed ?? 0));
-        text += left > 0 ? ` · ${left} deploy${left === 1 ? '' : 's'} left` : ' · Quota full';
-      }
-      lbl.textContent = text;
+      lbl.textContent = isMyTurn ? '⚡ YOUR TURN' : '⏳ ENEMY TURN';
       lbl.style.color = isMyTurn
         ? (ctx.side === 'plants' ? 'var(--g-light)' : '#e0aaff')
         : 'var(--t-muted)';

@@ -24,7 +24,7 @@
 html,
 body {
   min-height: 100vh;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   background: radial-gradient(
     ellipse at 60% 10%,
     #3a2e4a 0%,
@@ -63,10 +63,11 @@ body {
 
 /* ── FONTS ── */
 .fg {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
 }
 .fn {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
 }
 
 /* ── NAVBAR ── */
@@ -84,7 +85,8 @@ body {
   padding: 0 20px;
 }
 .nav-logo {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.2rem;
   letter-spacing: 1.5px;
   color: var(--yellow);
@@ -92,7 +94,7 @@ body {
 .nav-btn {
   padding: 7px 16px;
   border-radius: 12px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
   background: rgba(255, 255, 255, 0.07);
@@ -141,7 +143,7 @@ body {
 
 /* ── SECTION LABEL ── */
 .eyebrow {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 2.5px;
@@ -182,7 +184,7 @@ body {
   justify-content: center;
   opacity: 0;
   transition: opacity 0.2s;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.65rem;
   font-weight: 800;
   color: white;
@@ -202,7 +204,7 @@ body {
   gap: 5px;
   padding: 3px 12px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.72rem;
   font-weight: 800;
   background: rgba(255, 209, 102, 0.15);
@@ -225,13 +227,14 @@ body {
   text-align: center;
 }
 .stat-val {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.3rem;
   letter-spacing: 0.5px;
   display: block;
 }
 .stat-lbl {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.6rem;
   font-weight: 800;
   letter-spacing: 1px;
@@ -263,7 +266,7 @@ body {
   background: rgba(255, 255, 255, 0.07);
   border: 1.5px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--t-light);
@@ -283,7 +286,7 @@ textarea.form-input {
 }
 
 .form-label {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 1px;
@@ -299,7 +302,8 @@ textarea.form-input {
   background: linear-gradient(135deg, var(--g-deep), var(--g-mid));
   border: none;
   border-radius: 14px;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.95rem;
   letter-spacing: 1px;
   color: white;
@@ -332,7 +336,7 @@ textarea.form-input {
   transition: all 0.15s;
   background: rgba(255, 255, 255, 0.05);
   border: 1.5px solid rgba(255, 255, 255, 0.1);
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-weight: 700;
 }
 .unit-chip:hover {
@@ -368,7 +372,8 @@ textarea.form-input {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.72rem;
 }
 .result-badge.win {
@@ -391,18 +396,19 @@ textarea.form-input {
   min-width: 0;
 }
 .match-title {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.82rem;
   font-weight: 700;
 }
 .match-meta {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.68rem;
   color: var(--t-muted);
   margin-top: 1px;
 }
 .match-elo {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.9rem;
   flex-shrink: 0;
 }
@@ -415,7 +421,7 @@ textarea.form-input {
 .mode-pill {
   padding: 2px 8px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.62rem;
   font-weight: 800;
   flex-shrink: 0;
@@ -437,7 +443,7 @@ textarea.form-input {
 .empty-state {
   text-align: center;
   padding: 40px 20px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.88rem;
   color: var(--t-muted);
   font-weight: 700;
@@ -457,7 +463,7 @@ textarea.form-input {
   padding: 11px 16px;
   border-radius: 14px;
   background: rgba(22, 33, 62, 0.95);
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
   display: flex;

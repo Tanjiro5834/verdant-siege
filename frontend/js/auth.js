@@ -2,7 +2,7 @@
 // CONFIG & STATE
 // ══════════════════════════════════════════════════
 const API = {
-  base: 'http://localhost/verdant-siege/backend/api',
+  base: '../backend/api',
   endpoints: {
     login:         '/Auth.php?action=login',
     register:      '/Auth.php?action=register',
@@ -252,8 +252,9 @@ async function checkUsernameAvailability(username) {
     let available, suggestions = [];
     try {
       const res = await fetch(`${API.base}${API.endpoints.checkUsername}&username=${encodeURIComponent(username)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      available = data.available;
+      available = Boolean(data.available);
       suggestions = data.suggestions || [];
     } catch {
       // Offline mock

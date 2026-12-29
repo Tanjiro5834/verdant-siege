@@ -670,11 +670,11 @@ const AI = (() => {
         box-shadow: 0 20px 60px rgba(0,0,0,0.7);
       ">
         <div style="font-size:3rem; margin-bottom:12px">🌻</div>
-        <h2 style="font-family:'Luckiest Guy',cursive; font-size:2rem;
+        <h2 style="font-family:'Londrina Solid',cursive; font-weight:900; font-size:2rem;
             color:#ffd166; letter-spacing:2px; margin-bottom:6px">
           VERDANT SIEGE
         </h2>
-        <p style="font-family:'Nunito',sans-serif; font-size:0.85rem;
+        <p style="font-family:'Baloo 2',sans-serif; font-size:0.85rem;
             color:rgba(254,250,224,0.5); font-weight:700; margin-bottom:28px;
             letter-spacing:1px; text-transform:uppercase">
           Choose Difficulty
@@ -693,15 +693,15 @@ const AI = (() => {
             onmouseout="this.style.background='rgba(255,255,255,0.05)'; this.style.borderColor='${d.color}44'"
             >
               <div style="font-size:1.8rem; margin-bottom:6px">${d.emoji}</div>
-              <div style="font-family:'Luckiest Guy',cursive; font-size:1rem;
+              <div style="font-family:'Londrina Solid',cursive; font-weight:900; font-size:1rem;
                   color:${d.color}; letter-spacing:1px; margin-bottom:4px">
                 ${d.label}
               </div>
-              <div style="font-family:'Nunito',sans-serif; font-size:0.72rem;
+              <div style="font-family:'Baloo 2',sans-serif; font-size:0.72rem;
                   color:rgba(254,250,224,0.45); font-weight:700">
                 ${d.desc}
               </div>
-              <div style="font-family:'Nunito',sans-serif; font-size:0.65rem;
+              <div style="font-family:'Baloo 2',sans-serif; font-size:0.65rem;
                   color:rgba(254,250,224,0.3); font-weight:700; margin-top:6px">
                 🕐 ${d.tick}ms tick · 🧟 HP ×${d.hpMult}
               </div>
@@ -709,7 +709,7 @@ const AI = (() => {
           `).join('')}
         </div>
 
-        <p style="font-family:'Nunito',sans-serif; font-size:0.75rem;
+        <p style="font-family:'Baloo 2',sans-serif; font-size:0.75rem;
             color:rgba(254,250,224,0.3); font-weight:700">
           🌿 Place plants on the left · Click ☀️ to collect sun · Right-click plants to shovel
         </p>

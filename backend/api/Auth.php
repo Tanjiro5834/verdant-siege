@@ -39,7 +39,8 @@ require_once __DIR__ . '/../service/AuthService.php';
 
 // ── HEADERS ───────────────────────────────────────────────────
 header('Content-Type: application/json');
-header('Access-Control-Allow-Origin: http://localhost');
+$origin = $_SERVER['HTTP_ORIGIN'] ?? 'http://localhost';
+header("Access-Control-Allow-Origin: {$origin}");
 header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
@@ -62,13 +63,14 @@ $action = $_GET['action'] ?? $_POST['action'] ?? $body['action'] ?? '';
 // ── ROUTE ─────────────────────────────────────────────────────
 try {
     match ($action) {
-        'register'   => actionRegister($body, $userService, $authService, $db),
-        'login'      => actionLogin($body, $userService, $authService, $db),
-        'logout'     => actionLogout($authService),
-        'logout_all' => actionLogoutAll($authService),
-        'verify'     => actionVerify($authService),
-        'me'         => actionMe($authService, $userService),
-        default      => respond(400, ['error' => "Unknown action: {$action}"])
+        'register'       => actionRegister($body, $userService, $authService, $db),
+        'login'          => actionLogin($body, $userService, $authService, $db),
+        'check_username' => actionCheckUsername($body, $db),
+        'logout'         => actionLogout($authService),
+        'logout_all'     => actionLogoutAll($authService),
+        'verify'         => actionVerify($authService),
+        'me'             => actionMe($authService, $userService),
+        default          => respond(400, ['error' => "Unknown action: {$action}"])
     };
 } catch (Throwable $e) {
     respond(500, ['error' => 'Server error', 'detail' => $e->getMessage()]);
@@ -133,6 +135,66 @@ function actionRegister(array $body, UserService $us, AuthService $as, PDO $db):
     ]);
 }
 
+
+/**
+ * GET check_username?username=xxx
+ * Checks live availability of a username and suggests free alternatives if taken.
+ */
+function actionCheckUsername(array $body, PDO $db): void
+{
+    $raw = trim((string)($_GET['username'] ?? $body['username'] ?? ''));
+
+    if (strlen($raw) < 3 || strlen($raw) > 50 || !preg_match('/^[a-zA-Z0-9_]+$/', $raw)) {
+        respond(200, [
+            'success'     => true,
+            'available'   => false,
+            'reason'      => 'invalid_format',
+            'suggestions' => [],
+        ]);
+    }
+
+    $reserved = ['admin', 'root', 'system', 'moderator'];
+    $stmt     = $db->prepare("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1");
+    $isTaken  = in_array(strtolower($raw), $reserved, true);
+
+    if (!$isTaken) {
+        $stmt->execute([$raw]);
+        $isTaken = (bool)$stmt->fetchColumn();
+    }
+
+    if (!$isTaken) {
+        respond(200, [
+            'success'     => true,
+            'available'   => true,
+            'suggestions' => [],
+        ]);
+    }
+
+    $base       = substr($raw, 0, 14);
+    $candidates = [
+        $base . random_int(10, 99),
+        $base . '_pvz',
+        'Sir' . ucfirst($base),
+        $base . '_siege',
+        $base . random_int(100, 999),
+    ];
+
+    $suggestions = [];
+    foreach ($candidates as $cand) {
+        if (!preg_match('/^[a-zA-Z0-9_]{3,20}$/', $cand)) continue;
+        $stmt->execute([$cand]);
+        if (!$stmt->fetchColumn()) {
+            $suggestions[] = $cand;
+        }
+        if (count($suggestions) >= 3) break;
+    }
+
+    respond(200, [
+        'success'     => true,
+        'available'   => false,
+        'suggestions' => $suggestions,
+    ]);
+}
 
 /**
  * POST login

@@ -22,7 +22,7 @@
 body {
   margin: 0;
   padding: 0;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   min-height: 100vh;
   overflow-x: hidden;
 }
@@ -217,13 +217,14 @@ body {
 
 /* ── TYPOGRAPHY ── */
 .font-game {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
 }
 .font-label {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
 }
 .font-input {
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
 }
 
 /* ── INPUTS ── */
@@ -246,7 +247,7 @@ body {
   background: rgba(255, 255, 255, 0.18);
   border: 1.5px solid rgba(255, 255, 255, 0.3);
   border-radius: 14px;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--text-dark);
@@ -344,7 +345,7 @@ body {
   width: 0%;
 }
 .strength-label {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.72rem;
   margin-top: 3px;
   font-style: italic;
@@ -359,7 +360,7 @@ body {
   border-radius: 10px;
 }
 .pwd-check-item {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.75rem;
   display: flex;
   align-items: center;
@@ -382,7 +383,8 @@ body {
   color: white;
   border: none;
   border-radius: 14px;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.15rem;
   letter-spacing: 1.5px;
   cursor: pointer;
@@ -410,7 +412,7 @@ body {
   width: 100%;
   padding: 0.65rem;
   border-radius: 12px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.88rem;
   font-weight: 700;
   cursor: pointer;
@@ -505,7 +507,7 @@ body {
 
 /* ── CHAR COUNTER ── */
 .char-counter {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.72rem;
   text-align: right;
   margin-top: 2px;
@@ -513,7 +515,7 @@ body {
 
 /* ── AVAILABILITY STATUS ── */
 .avail-status {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.75rem;
   margin-top: 3px;
   font-style: italic;
@@ -535,7 +537,7 @@ body {
   background: rgba(255, 255, 255, 0.25);
 }
 .divider span {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.75rem;
   font-weight: 700;
   color: rgba(255, 255, 255, 0.5);
@@ -572,7 +574,7 @@ body {
   padding: 14px 18px;
   border-radius: 18px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.85rem;
   font-weight: 700;
   display: flex;
@@ -691,7 +693,7 @@ body {
 
 /* ── LINK ── */
 .link-switch {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.85rem;
   font-weight: 700;
   text-decoration: underline;
@@ -711,7 +713,7 @@ body {
   padding: 2px 10px;
   border-radius: 999px;
   font-size: 0.72rem;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-weight: 700;
   background: rgba(123, 44, 191, 0.2);
   color: var(--purple);

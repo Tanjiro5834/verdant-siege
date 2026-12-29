@@ -30,7 +30,7 @@ body {
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   background: radial-gradient(
     ellipse at 60% 10%,
     #3a2e4a 0%,
@@ -75,13 +75,14 @@ body {
 
 /* ── FONT UTILS ── */
 .font-game {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
 }
 .font-label {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
 }
 .font-ui {
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
 }
 
 /* ── GLASS CARDS ── */
@@ -116,7 +117,7 @@ body {
 
 /* ── SECTION LABEL ── */
 .section-eyebrow {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 2.5px;
@@ -143,7 +144,8 @@ body {
   padding: 0 20px;
 }
 .nav-logo {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.35rem;
   letter-spacing: 1.5px;
   color: var(--yellow);
@@ -157,7 +159,7 @@ body {
   border: 1px solid rgba(255, 209, 102, 0.3);
   border-radius: 999px;
   padding: 4px 14px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.85rem;
   font-weight: 800;
   color: var(--yellow);
@@ -167,7 +169,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   padding: 7px 16px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-light);
@@ -305,7 +307,7 @@ body {
   background: rgba(255, 209, 102, 0.15);
   border: 1px solid rgba(255, 209, 102, 0.35);
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.7rem;
   font-weight: 800;
   color: var(--yellow);
@@ -320,13 +322,14 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
 .stat-val {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.2rem;
   letter-spacing: 0.5px;
   display: block;
 }
 .stat-lbl {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 1px;
@@ -354,7 +357,7 @@ body {
   gap: 10px;
   padding: 11px 14px;
   border-radius: 14px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.85rem;
   font-weight: 700;
   color: var(--text-muted);
@@ -439,13 +442,14 @@ body {
   margin-bottom: 6px;
 }
 .match-title {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 1.1rem;
   letter-spacing: 1px;
   display: block;
 }
 .match-sub {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-muted);
@@ -457,7 +461,7 @@ body {
   margin-top: 8px;
   padding: 2px 10px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.68rem;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -528,7 +532,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.75rem;
   flex-shrink: 0;
 }
@@ -548,18 +553,19 @@ body {
   border: 1px solid rgba(251, 133, 0, 0.3);
 }
 .match-map {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
 }
 .match-meta {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.68rem;
   color: var(--text-muted);
 }
 .match-kda {
   margin-left: auto;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.9rem;
   letter-spacing: 0.5px;
   color: var(--yellow);
@@ -567,7 +573,7 @@ body {
 .match-type-pill {
   padding: 1px 8px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.62rem;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -628,12 +634,12 @@ body {
   background: rgba(255, 255, 255, 0.25);
 }
 .friend-name {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
   font-weight: 700;
 }
 .friend-status {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.67rem;
   color: var(--text-muted);
 }
@@ -641,7 +647,7 @@ body {
   margin-left: auto;
   padding: 3px 10px;
   border-radius: 8px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.68rem;
   font-weight: 800;
   background: rgba(82, 183, 136, 0.15);
@@ -672,7 +678,7 @@ body {
   scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
 }
 .chat-msg {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.78rem;
   line-height: 1.4;
 }
@@ -707,7 +713,7 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 10px;
   padding: 7px 12px;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   font-size: 0.8rem;
   color: var(--text-light);
   outline: none;
@@ -745,7 +751,7 @@ body {
   gap: 10px;
   padding: 7px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.8rem;
 }
 .lb-row:last-child {
@@ -760,17 +766,20 @@ body {
 }
 .lb-rank.gold {
   color: var(--yellow);
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.9rem;
 }
 .lb-rank.silver {
   color: #adb5bd;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.9rem;
 }
 .lb-rank.bronze {
   color: #cd7f32;
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
   font-size: 0.9rem;
 }
 .lb-name {
@@ -797,7 +806,7 @@ body {
   border-radius: 16px;
   background: rgba(22, 33, 62, 0.95);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.82rem;
   font-weight: 700;
   display: flex;

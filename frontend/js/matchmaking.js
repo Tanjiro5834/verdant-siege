@@ -462,13 +462,13 @@ const MM = (() => {
           <div style="flex:1; display:flex; align-items:center; gap:7px; padding:6px 12px;
                border-radius:10px; background:rgba(82,183,136,0.1); border:1px solid rgba(82,183,136,0.2)">
             <span style="font-size:1rem">🌱</span>
-            <span id="mm-status-casual" style="font-family:'Nunito',sans-serif; font-size:0.72rem;
+            <span id="mm-status-casual" style="font-family:'Baloo 2',sans-serif; font-size:0.72rem;
                   font-weight:800; color:rgba(254,250,224,0.6)">Loading...</span>
           </div>
           <div style="flex:1; display:flex; align-items:center; gap:7px; padding:6px 12px;
                border-radius:10px; background:rgba(123,44,191,0.1); border:1px solid rgba(123,44,191,0.2)">
             <span style="font-size:1rem">🏆</span>
-            <span id="mm-status-ranked" style="font-family:'Nunito',sans-serif; font-size:0.72rem;
+            <span id="mm-status-ranked" style="font-family:'Baloo 2',sans-serif; font-size:0.72rem;
                   font-weight:800; color:rgba(254,250,224,0.6)">Loading...</span>
           </div>
         </div>
@@ -476,11 +476,11 @@ const MM = (() => {
         <div id="mm-elapsed-row" style="display:none; justify-content:space-between; align-items:center;
              padding:5px 10px; border-radius:10px; background:rgba(255,255,255,0.04);
              border:1px solid rgba(255,255,255,0.07); margin-top:4px;">
-          <span style="font-family:'Nunito',sans-serif; font-size:0.72rem; font-weight:800;
+          <span style="font-family:'Baloo 2',sans-serif; font-size:0.72rem; font-weight:800;
                 color:rgba(254,250,224,0.5)">
             ⏱ Searching: <span id="mm-elapsed" style="color:var(--yellow)">0s</span>
           </span>
-          <span id="mm-elo-window" style="font-family:'Nunito',sans-serif; font-size:0.72rem;
+          <span id="mm-elo-window" style="font-family:'Baloo 2',sans-serif; font-size:0.72rem;
                 font-weight:800; color:rgba(254,250,224,0.4)"></span>
         </div>
       </div>
@@ -524,28 +524,28 @@ const MM = (() => {
         </div>
 
         <p id="mf-mode" style="
-          font-family:'Nunito',sans-serif; font-size:0.72rem; font-weight:800;
+          font-family:'Baloo 2',sans-serif; font-size:0.72rem; font-weight:800;
           letter-spacing:2px; text-transform:uppercase;
           color:rgba(254,250,224,0.5); margin-bottom:6px;
         "></p>
 
         <h2 style="
-          font-family:'Luckiest Guy',cursive; font-size:2rem; letter-spacing:2px;
+          font-family:'Londrina Solid',cursive; font-weight:900; font-size:2rem; letter-spacing:2px;
           color:#ffd166; text-shadow:0 0 24px rgba(255,209,102,0.5);
           margin-bottom:4px;
         ">MATCH FOUND!</h2>
 
-        <p style="font-family:'Nunito',sans-serif; font-size:0.9rem; font-weight:700;
+        <p style="font-family:'Baloo 2',sans-serif; font-size:0.9rem; font-weight:700;
            color:rgba(254,250,224,0.7); margin-bottom:2px;">
           VS <span id="mf-opponent" style="color:#fff; font-size:1rem;"></span>
         </p>
-        <p id="mf-elo-diff" style="font-family:'Nunito',sans-serif; font-size:0.72rem;
+        <p id="mf-elo-diff" style="font-family:'Baloo 2',sans-serif; font-size:0.72rem;
            color:rgba(254,250,224,0.45); margin-bottom:12px;"></p>
 
         <div style="
           padding:10px 20px; border-radius:14px; margin-bottom:20px;
           background:rgba(82,183,136,0.12); border:1px solid rgba(82,183,136,0.25);
-          font-family:'Nunito',sans-serif; font-size:0.88rem; font-weight:700;
+          font-family:'Baloo 2',sans-serif; font-size:0.88rem; font-weight:700;
           color:rgba(254,250,224,0.85);
         ">
           <span id="mf-your-side"></span>
@@ -559,7 +559,7 @@ const MM = (() => {
               transition:width 1s linear, background 0.3s;
             "></div>
           </div>
-          <p style="font-family:'Luckiest Guy',cursive; font-size:1.6rem; color:#ffd166;">
+          <p style="font-family:'Londrina Solid',cursive; font-weight:900; font-size:1.6rem; color:#ffd166;">
             <span id="mf-timer-num">15</span>s
           </p>
         </div>
@@ -567,7 +567,7 @@ const MM = (() => {
         <div style="display:flex; gap:12px; justify-content:center;">
           <button id="mf-confirm-btn" onclick="MM.confirm()" style="
             flex:1; padding:13px; border-radius:14px;
-            font-family:'Luckiest Guy',cursive; font-size:1rem; letter-spacing:1px;
+            font-family:'Londrina Solid',cursive; font-weight:900; font-size:1rem; letter-spacing:1px;
             background:linear-gradient(135deg,#2d6a4f,#4a7c59);
             border:2px solid #52b788; color:white; cursor:pointer;
             box-shadow:0 4px 18px rgba(45,106,79,0.5);
@@ -577,7 +577,7 @@ const MM = (() => {
           </button>
           <button onclick="MM.declineMatch()" style="
             flex:1; padding:13px; border-radius:14px;
-            font-family:'Luckiest Guy',cursive; font-size:1rem; letter-spacing:1px;
+            font-family:'Londrina Solid',cursive; font-weight:900; font-size:1rem; letter-spacing:1px;
             background:rgba(230,57,70,0.15);
             border:2px solid rgba(230,57,70,0.4); color:#ff6b78; cursor:pointer;
             transition:all 0.18s ease;
@@ -741,7 +741,7 @@ const MM = (() => {
     const el = document.createElement('div');
     el.style.cssText = `
       padding:12px 16px; border-radius:16px; background:rgba(22,33,62,0.95);
-      font-family:'Nunito',sans-serif; font-size:0.82rem; font-weight:700;
+      font-family:'Baloo 2',sans-serif; font-size:0.82rem; font-weight:700;
       display:flex; align-items:center; gap:10px; max-width:290px;
       border:1.5px solid ${type === 'success' ? '#52b788' : type === 'error' ? '#e63946' : '#ffd166'};
       color:${type === 'success' ? '#52b788' : type === 'error' ? '#ff6b78' : '#ffd166'};

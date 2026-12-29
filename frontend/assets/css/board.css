@@ -29,7 +29,7 @@ html,
 body {
   height: 100%;
   width: 100%;
-  font-family: "Quicksand", sans-serif;
+  font-family: "Fredoka", sans-serif;
   background: radial-gradient(
     ellipse at 35% 0%,
     #4a7c59 0%,
@@ -41,12 +41,15 @@ body {
   user-select: none;
 }
 
-/* ── FONTS ── */
+/* ── FONTS (PvZ-style carved cartoon display + bouncy PopCap UI) ── */
 .fg {
-  font-family: "Luckiest Guy", cursive;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  letter-spacing: 1.4px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.42);
 }
 .fn {
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
 }
 
 /* ══════════════════════════════════════════
@@ -57,8 +60,8 @@ body {
   z-index: 20;
   display: flex;
   align-items: center;
-  padding: 6px 12px;
-  gap: 10px;
+  padding: 6px 10px;
+  gap: 8px;
   background: rgba(10, 20, 15, 0.72);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid rgba(82, 183, 136, 0.2);
@@ -70,11 +73,11 @@ body {
 .base-hp-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .base-hp-track {
-  width: 120px;
+  width: clamp(72px, 7.5vw, 108px);
   height: 10px;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
@@ -90,17 +93,19 @@ body {
 /* Turn timer */
 #timer-wrap {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
 }
 #timer-track {
-  width: 160px;
+  width: clamp(76px, 9.5vw, 138px);
   height: 8px;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   overflow: hidden;
+  flex-shrink: 1;
 }
 #timer-fill {
   height: 100%;
@@ -111,26 +116,31 @@ body {
   transition: transform 1s linear;
 }
 #turn-label {
-  font-family: "Luckiest Guy", cursive;
-  font-size: 0.82rem;
-  letter-spacing: 1px;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 0.96rem;
+  letter-spacing: 1.2px;
   white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 #timer-num {
-  font-family: "Luckiest Guy", cursive;
-  font-size: 1.1rem;
-  min-width: 28px;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.25rem;
+  letter-spacing: 0.8px;
+  min-width: 26px;
   text-align: center;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 
 /* Wave / sun / brain */
 .hud-chip {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 12px;
+  gap: 4px;
+  padding: 3px 10px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.82rem;
   font-weight: 800;
   white-space: nowrap;
@@ -161,13 +171,14 @@ body {
 #pvp-players-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+  min-width: 0;
 }
 .pvp-side-pill {
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-family: "Nunito", sans-serif;
+  font-family: "Baloo 2", sans-serif;
   font-size: 0.74rem;
   font-weight: 800;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -175,6 +186,9 @@ body {
   color: rgba(254, 250, 224, 0.72);
   transition: all 0.2s ease;
   white-space: nowrap;
+  max-width: clamp(105px, 12vw, 160px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pvp-plant-pill.active-turn {
   background: rgba(82, 183, 136, 0.22);
@@ -189,8 +203,9 @@ body {
   box-shadow: 0 0 12px rgba(157, 78, 221, 0.4);
 }
 .pvp-vs {
-  font-family: "Luckiest Guy", cursive;
-  font-size: 0.72rem;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 0.85rem;
   color: var(--yellow);
   letter-spacing: 1px;
 }
@@ -500,11 +515,13 @@ body {
 /* ── DAMAGE FLOAT ── */
 .dmg-float {
   position: fixed;
-  font-family: "Luckiest Guy", cursive;
-  font-size: 1rem;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.15rem;
+  letter-spacing: 0.8px;
   pointer-events: none;
   z-index: 1000;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
   animation: dmgFloat 0.9s ease-out forwards;
 }
 @keyframes dmgFloat {
@@ -626,20 +643,20 @@ body {
   line-height: 1;
 }
 .card-name {
-  font-family: "Nunito", sans-serif;
-  font-size: 0.58rem;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.62rem;
   font-weight: 800;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
   color: var(--t-light);
   text-align: center;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 .card-cost {
   position: absolute;
-  top: 3px;
+  top: 2px;
   right: 5px;
-  font-family: "Nunito", sans-serif;
-  font-size: 0.6rem;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.64rem;
   font-weight: 800;
   color: var(--yellow);
 }
@@ -652,8 +669,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Luckiest Guy", cursive;
-  font-size: 1rem;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.1rem;
   color: white;
   opacity: 0;
   transition: opacity 0.2s;
@@ -711,9 +729,11 @@ body {
 .tray-btn {
   padding: 8px 18px;
   border-radius: 14px;
-  font-family: "Luckiest Guy", cursive;
-  font-size: 0.9rem;
-  letter-spacing: 1px;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.04rem;
+  letter-spacing: 1.2px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   cursor: pointer;
   transition: all 0.18s ease;
   border: 2px solid;
@@ -779,8 +799,8 @@ body {
 .go-stat-pill {
   padding: 8px 16px;
   border-radius: 14px;
-  font-family: "Nunito", sans-serif;
-  font-size: 0.88rem;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.9rem;
   font-weight: 800;
   background: rgba(255, 255, 255, 0.08);
   border: 1.5px solid rgba(255, 255, 255, 0.18);
@@ -803,9 +823,11 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 200;
-  font-family: "Luckiest Guy", cursive;
-  font-size: 1.4rem;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.55rem;
   letter-spacing: 2px;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   padding: 8px 32px;
   border-radius: 0 0 20px 20px;
   pointer-events: none;
@@ -859,8 +881,8 @@ body {
   padding: 9px 14px;
   border-radius: 14px;
   background: rgba(22, 33, 62, 0.95);
-  font-family: "Nunito", sans-serif;
-  font-size: 0.78rem;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.8rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -931,14 +953,16 @@ body {
   }
 }
 .wave-text {
-  font-family: "Luckiest Guy", cursive;
-  font-size: clamp(2rem, 6vw, 4rem);
-  letter-spacing: 4px;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: clamp(2.2rem, 6.5vw, 4.4rem);
+  letter-spacing: 3.5px;
   color: var(--red);
   text-shadow:
+    0 3px 0 rgba(0, 0, 0, 0.7),
     0 0 40px rgba(230, 57, 70, 0.8),
     0 4px 20px rgba(0, 0, 0, 0.8);
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.45);
   padding: 16px 48px;
   border-radius: 20px;
   border: 2px solid rgba(230, 57, 70, 0.4);

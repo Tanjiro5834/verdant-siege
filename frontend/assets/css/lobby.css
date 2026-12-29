@@ -776,7 +776,37 @@ body {
 #chat-box {
   display: flex;
   flex-direction: column;
-  height: 200px;
+  height: 236px;
+}
+.lobby-quick-bar {
+  display: flex;
+  gap: 6px;
+  padding: 5px 12px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  overflow-x: auto;
+}
+.lobby-quick-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(82, 183, 136, 0.11);
+  border: 1px solid rgba(82, 183, 136, 0.25);
+  color: rgba(254, 250, 224, 0.82);
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+.lobby-quick-chip:hover {
+  background: rgba(82, 183, 136, 0.24);
+  border-color: var(--green-light);
+  color: #fff;
+}
+.chat-time {
+  font-size: 0.64rem;
+  color: rgba(254, 250, 224, 0.32);
+  margin-right: 5px;
 }
 .chat-messages {
   flex: 1;

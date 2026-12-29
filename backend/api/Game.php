@@ -33,6 +33,7 @@ require_once __DIR__ . '/../service/AuthService.php';
 // ── CONFIG ────────────────────────────────────────────────────
 const GAME_CACHE_DIR    = __DIR__ . '/../cache/game/';
 const QUEUE_CACHE_DIR   = __DIR__ . '/../cache/queue/';
+const CHAT_CACHE_DIR    = __DIR__ . '/../cache/chat/';
 const SSE_TIMEOUT       = 55;   // seconds before the stream asks the client to reconnect
 const SSE_POLL_MS       = 500;  // tick-file check interval
 const TURN_TIME         = 30;   // seconds per turn
@@ -1102,9 +1103,23 @@ function buildStatePayload(int $gameId, string $matchId, string $side, int $user
         ],
         'units'          => getUnits($gameId, $db),
         'last_event'     => $lastEvent,
+        'chat'           => getMatchChat($matchId),
         'result_summary' => buildResultSummary($g, $gameId, $userId, $side, $lastEvent, $db),
         'tick'           => time(),
     ];
+}
+
+function getMatchChat(string $matchId): array
+{
+    $file = CHAT_CACHE_DIR . "match_{$matchId}.json";
+    if (!file_exists($file)) return [];
+    $raw = file_get_contents($file);
+    if (!$raw) return [];
+    $decoded = json_decode($raw, true);
+    if (!is_array($decoded) || empty($decoded['messages']) || !is_array($decoded['messages'])) {
+        return [];
+    }
+    return array_slice($decoded['messages'], -25);
 }
 
 

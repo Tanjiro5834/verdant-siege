@@ -14,39 +14,44 @@
 const Game = (() => {
 
   // ── CONFIG ──────────────────────────────────────────────────
-  const API = '../backend/api/Game.php';
+  const API      = '../backend/api/Game.php';
+  const CHAT_API = '../backend/api/Chat.php';
   const SSE_FAILS_BEFORE_POLLING = 3;
   const POLL_MS = 2000;
 
   // ── STATE ───────────────────────────────────────────────────
   let ctx = {
-    matchId:       null,
-    gameId:        null,
-    side:          null,    // 'plants' | 'zombies'
-    mode:          'casual',
-    myTurn:        false,
-    token:         null,
-    userId:        null,
-    sse:           null,
-    online:        false,
-    baseHp:        30,
-    wave:          1,
-    maxWaves:      5,
-    waveQuota:     3,
-    waveDeployed:  0,
-    timeLeft:      30,
-    turnLimit:     30,
-    uiTimer:       null,
-    timeoutProbe:  null,
-    lastTurnNo:    -1,
-    lastEventId:   0,
-    sseFails:      0,
-    pollTimer:     null,
-    shovelMode:    false,
-    busy:          false,
-    animating:     false,
-    pendingState:  null,
-    over:          false,
+    matchId:         null,
+    gameId:          null,
+    side:            null,    // 'plants' | 'zombies'
+    mode:            'casual',
+    myTurn:          false,
+    token:           null,
+    userId:          null,
+    sse:             null,
+    online:          false,
+    baseHp:          30,
+    wave:            1,
+    maxWaves:        5,
+    waveQuota:       3,
+    waveDeployed:    0,
+    timeLeft:        30,
+    turnLimit:       30,
+    uiTimer:         null,
+    timeoutProbe:    null,
+    lastTurnNo:      -1,
+    lastEventId:     0,
+    sseFails:        0,
+    pollTimer:       null,
+    shovelMode:      false,
+    busy:            false,
+    animating:       false,
+    pendingState:    null,
+    chatOpen:        false,
+    unreadChat:      0,
+    chatBusy:        false,
+    renderedChatIds: new Set(),
+    over:            false,
   };
 
   // ── INIT ────────────────────────────────────────────────────
@@ -98,6 +103,7 @@ const Game = (() => {
 
     configurePvPLayout();
     syncCatalog(data.catalog);
+    syncMatchChat(data.chat, { initial: true });
 
     if (data.status === 'completed') {
       clearBoard();
@@ -157,6 +163,21 @@ const Game = (() => {
         window.location.href = `./lobby.html?requeue=${encodeURIComponent(ctx.mode)}`;
       };
     }
+
+    // Show PvP in-game chat dock & keyboard shortcut (Enter to open chat)
+    const chatDock = document.getElementById('pvp-chat-dock');
+    if (chatDock) chatDock.style.display = 'flex';
+
+    document.addEventListener('keydown', (e) => {
+      if (!ctx.online || ctx.over) return;
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'Enter' && !ctx.chatOpen) {
+        e.preventDefault();
+        toggleChat(true);
+      } else if (e.key === 'Escape' && ctx.chatOpen) {
+        toggleChat(false);
+      }
+    });
   }
 
   // Server catalog is the single source of truth for costs/stats.
@@ -280,6 +301,10 @@ const Game = (() => {
 
   function commitSnapshot(data) {
     if (ctx.over) return;
+
+    if (Array.isArray(data.chat)) {
+      syncMatchChat(data.chat, { initial: false });
+    }
 
     if (data.units) {
       clearBoard();
@@ -415,6 +440,7 @@ const Game = (() => {
     });
 
     if (ctx.shovelMode) highlightShovelTargets();
+    else if (state.selectedCard && ctx.myTurn) highlightValidCells(state.selectedCard.side);
   }
 
   function updateHUD(data) {
@@ -921,6 +947,133 @@ const Game = (() => {
     setTimeout(() => el.remove(), 950);
   }
 
+  // ── IN-GAME PVP CHAT & QUICK EMOTES ──────────────────────────
+  function toggleChat(forceState = null) {
+    if (!ctx.online) return;
+    ctx.chatOpen = forceState !== null ? Boolean(forceState) : !ctx.chatOpen;
+    const panel  = document.getElementById('pvp-chat-panel');
+    if (panel) panel.classList.toggle('open', ctx.chatOpen);
+
+    if (ctx.chatOpen) {
+      ctx.unreadChat = 0;
+      paintUnreadBadge();
+      const list = document.getElementById('pvp-chat-list');
+      if (list) list.scrollTop = list.scrollHeight;
+      setTimeout(() => document.getElementById('pvp-chat-input')?.focus(), 40);
+    }
+  }
+
+  function paintUnreadBadge() {
+    const badge = document.getElementById('pvp-chat-unread');
+    if (!badge) return;
+    badge.style.display = ctx.unreadChat > 0 ? 'inline-block' : 'none';
+    badge.textContent   = ctx.unreadChat;
+  }
+
+  function syncMatchChat(messages, { initial = false } = {}) {
+    if (!Array.isArray(messages)) return;
+    const list = document.getElementById('pvp-chat-list');
+    if (!list) return;
+
+    messages.forEach((m) => {
+      if (!m || ctx.renderedChatIds.has(m.id)) return;
+      ctx.renderedChatIds.add(m.id);
+
+      const empty = document.getElementById('pvp-chat-empty');
+      if (empty) empty.remove();
+
+      const isMe     = Number(m.user_id) === ctx.userId;
+      const sideCls  = m.side === 'zombies' ? 'zombies' : 'plants';
+      const sideIcon = sideCls === 'zombies' ? '🧟' : '🌿';
+
+      const row = document.createElement('div');
+      row.className = `pvp-chat-item${m.kind === 'emote' ? ' is-emote' : ''}`;
+      row.innerHTML = `<span class="sender ${sideCls}">${sideIcon} ${escHtml(m.username)}${isMe ? ' (You)' : ''}:</span> <span class="msg-body">${escHtml(m.text)}</span>`;
+      list.appendChild(row);
+      while (list.children.length > 50) list.removeChild(list.firstChild);
+      list.scrollTop = list.scrollHeight;
+
+      if (!initial) {
+        if (m.kind === 'emote' || (!isMe && !ctx.chatOpen)) {
+          showSpeechBubble(sideCls, `${sideIcon} ${m.username}: ${m.text}`);
+        }
+        if (!isMe && !ctx.chatOpen) {
+          ctx.unreadChat++;
+          paintUnreadBadge();
+        }
+      }
+    });
+  }
+
+  function showSpeechBubble(sideCls, label) {
+    const layer = document.getElementById('pvp-emote-layer');
+    if (!layer) return;
+    const el = document.createElement('div');
+    el.className   = `pvp-speech-bubble ${sideCls}`;
+    el.textContent = label;
+    layer.appendChild(el);
+    while (layer.children.length > 3) layer.removeChild(layer.firstChild);
+    setTimeout(() => el.remove(), 2850);
+  }
+
+  async function sendChatMessage(text, kind = 'text') {
+    if (!ctx.online || !ctx.matchId || ctx.chatBusy) return;
+    const clean = String(text ?? '').trim();
+    if (!clean) return;
+
+    ctx.chatBusy = true;
+    try {
+      const res = await fetch(CHAT_API, {
+        method:  'POST',
+        headers: {
+          'Content-Type':  'application/json',
+          'Authorization': `Bearer ${ctx.token}`,
+        },
+        body: JSON.stringify({
+          action:   'send',
+          channel:  'match',
+          match_id: ctx.matchId,
+          kind,
+          text:     clean,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        gToast('ti', data.error || 'Slow down on chat!');
+        return;
+      }
+      if (data.message) {
+        syncMatchChat([data.message], { initial: false });
+      }
+      if (kind === 'text') {
+        const inp = document.getElementById('pvp-chat-input');
+        if (inp) inp.value = '';
+      }
+    } catch (_) {
+      gToast('te', '⚠️ Could not send chat message');
+    } finally {
+      ctx.chatBusy = false;
+    }
+  }
+
+  function sendChat() {
+    const inp = document.getElementById('pvp-chat-input');
+    if (!inp) return;
+    sendChatMessage(inp.value, 'text');
+  }
+
+  function sendEmote(emoteText) {
+    sendChatMessage(emoteText, 'emote');
+  }
+
+  function escHtml(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   // ── HTTP HELPER ──────────────────────────────────────────────
   async function gameAPI(action, body = {}) {
     body.action = action;
@@ -937,7 +1090,7 @@ const Game = (() => {
     return data;
   }
 
-  return { init, ctx, toggleShovelMode };
+  return { init, ctx, toggleShovelMode, toggleChat, sendChat, sendEmote };
 
 })();
 

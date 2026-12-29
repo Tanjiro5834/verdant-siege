@@ -2,6 +2,7 @@
 // CONFIG
 // ══════════════════════════════════════════════
 const LOBBY_API = "../backend/api/Lobby.php";
+const CHAT_API  = "../backend/api/Chat.php";
 
 // ══════════════════════════════════════════════
 // MOCK DATA (friends + chat stay mock for now)
@@ -94,7 +95,6 @@ const CHAT_SEED = [
 document.addEventListener("DOMContentLoaded", async () => {
   buildBgParticles();
   buildBattlefield();
-  seedChat();
   startCoinFlicker();
 
   document.querySelectorAll(".modal-overlay").forEach((m) => {
@@ -116,8 +116,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     return;
   }
 
-  // Load real data
+  // Load real data + live global lobby chat
   await loadLobbyData(token);
+  initLobbyChat();
 });
 
 // ══════════════════════════════════════════════
@@ -458,39 +459,131 @@ function inviteFriend(name) {
 }
 
 // ══════════════════════════════════════════════
-// CHAT
+// LIVE GLOBAL LOBBY CHAT
 // ══════════════════════════════════════════════
-function seedChat() {
-  CHAT_SEED.forEach((m) => appendChatMsg(m.user, m.color, m.msg));
-  scrollChat();
+let lobbyChatLastId = 0;
+let lobbyChatTimer  = null;
+let lobbyChatBusy   = false;
+const renderedLobbyMsgIds = new Set();
+
+function initLobbyChat() {
+  pollLobbyChat(true);
+  if (lobbyChatTimer) clearInterval(lobbyChatTimer);
+  lobbyChatTimer = setInterval(() => pollLobbyChat(false), 2400);
 }
-function appendChatMsg(user, color, msg) {
+
+async function pollLobbyChat(initial = false) {
+  const token = sessionStorage.getItem("auth_token");
+  if (!token) return;
+
+  try {
+    const res = await fetch(`${CHAT_API}?action=poll&channel=lobby&since_id=${lobbyChatLastId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.success) return;
+
+    const msgs = data.messages || [];
+    if (initial && msgs.length === 0 && renderedLobbyMsgIds.size === 0) {
+      renderEmptyLobbyChat();
+    }
+    msgs.forEach((m) => renderLobbyChatMessage(m));
+    if (typeof data.latest_id === "number" && data.latest_id > lobbyChatLastId) {
+      lobbyChatLastId = data.latest_id;
+    }
+  } catch (_) {
+    if (initial && renderedLobbyMsgIds.size === 0) renderEmptyLobbyChat();
+  }
+}
+
+function renderEmptyLobbyChat() {
   const cont = document.getElementById("chat-messages");
+  if (!cont) return;
+  cont.innerHTML = `
+    <p id="chat-empty-hint" style="font-family:'Baloo 2',sans-serif;font-size:0.78rem;color:rgba(254,250,224,0.4);text-align:center;padding:24px 10px;">
+      🌻 Welcome to Global Lobby Chat — say hi or challenge someone to a 1v1!
+    </p>
+  `;
+}
+
+function renderLobbyChatMessage(m) {
+  if (!m || renderedLobbyMsgIds.has(m.id)) return;
+  renderedLobbyMsgIds.add(m.id);
+  if (m.id > lobbyChatLastId) lobbyChatLastId = m.id;
+
+  const cont = document.getElementById("chat-messages");
+  if (!cont) return;
+
+  const emptyHint = document.getElementById("chat-empty-hint");
+  if (emptyHint) emptyHint.remove();
+
+  const myUid   = parseInt(sessionStorage.getItem("user_id") || "0", 10);
+  const isMe    = Number(m.user_id) === myUid;
+  const color   = isMe ? "orange" : (m.color || "green");
+  const dateObj = m.created_at ? new Date(m.created_at * 1000) : new Date();
+  const hhmm    = dateObj.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
   const el = document.createElement("div");
   el.className = "chat-msg";
-  el.innerHTML = `<span class="msg-user ${color}">${user}: </span><span class="msg-text">${msg}</span>`;
+  el.innerHTML = `<span class="chat-time">${escChat(hhmm)}</span><span class="msg-user ${escChat(color)}" title="ELO ${Number(m.elo || 1200)}">${escChat(m.username)}${isMe ? " (You)" : ""}: </span><span class="msg-text">${escChat(m.text)}</span>`;
   cont.appendChild(el);
+
+  while (cont.children.length > 60) cont.removeChild(cont.firstChild);
   scrollChat();
 }
+
 function scrollChat() {
   const cont = document.getElementById("chat-messages");
-  cont.scrollTop = cont.scrollHeight;
+  if (cont) cont.scrollTop = cont.scrollHeight;
 }
-function sendChat() {
+
+async function sendChat(overrideText = null) {
   const inp = document.getElementById("chat-input");
-  const val = inp.value.trim();
-  if (!val) return;
-  appendChatMsg(sessionStorage.getItem("username") || "You", "orange", val);
-  inp.value = "";
-  const r = [
-    ["ZombieKing", "purple", "lol 😂"],
-    ["SunDropper", "yellow", "true! 🌻"],
-    ["GardenGuard", "green", "gg wp"],
-  ][Math.floor(Math.random() * 3)];
-  setTimeout(
-    () => appendChatMsg(r[0], r[1], r[2]),
-    1200 + Math.random() * 1800,
-  );
+  const val = (overrideText !== null ? overrideText : (inp ? inp.value : "")).trim();
+  if (!val || lobbyChatBusy) return;
+
+  const token = sessionStorage.getItem("auth_token");
+  if (!token) return;
+
+  lobbyChatBusy = true;
+  try {
+    const res = await fetch(CHAT_API, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        action: "send",
+        channel: "lobby",
+        text: val,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      toast("error", data.error || "Could not send message");
+      return;
+    }
+    if (overrideText === null && inp) inp.value = "";
+    if (data.message) renderLobbyChatMessage(data.message);
+  } catch (_) {
+    toast("error", "⚠️ Chat server unreachable");
+  } finally {
+    lobbyChatBusy = false;
+  }
+}
+
+function sendQuickLobbyChat(text) {
+  sendChat(text);
+}
+
+function escChat(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // ══════════════════════════════════════════════

@@ -197,10 +197,16 @@
       </div>
       <div id="chat-box">
         <div class="chat-messages" id="chat-messages"></div>
+        <div class="lobby-quick-bar" id="lobby-quick-bar">
+          <button type="button" class="lobby-quick-chip" onclick="sendQuickLobbyChat('👋 Hey gardeners!')">👋 Hey!</button>
+          <button type="button" class="lobby-quick-chip" onclick="sendQuickLobbyChat('⚔️ Anyone up for a 1v1?')">⚔️ 1v1?</button>
+          <button type="button" class="lobby-quick-chip" onclick="sendQuickLobbyChat('🏆 Hopping into Ranked queue!')">🏆 Ranked!</button>
+          <button type="button" class="lobby-quick-chip" onclick="sendQuickLobbyChat('🌻 GG WP!')">🌻 GG!</button>
+        </div>
         <div class="chat-input-wrap">
-          <input type="text" class="chat-input" id="chat-input" placeholder="Say something to the lobby… 🌱" maxlength="120"
+          <input type="text" class="chat-input" id="chat-input" placeholder="Say something to the lobby… 🌱" maxlength="140"
                  onkeydown="if(event.key==='Enter') sendChat()" />
-          <button class="chat-send" onclick="sendChat()"><i class="fa fa-paper-plane"></i></button>
+          <button class="chat-send" id="chat-send-btn" onclick="sendChat()"><i class="fa fa-paper-plane"></i></button>
         </div>
       </div>
     </div>

@@ -213,12 +213,19 @@
     <!-- Friends list -->
     <div class="glass p-5" style="flex:1">
       <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
-        <p class="section-eyebrow" style="margin:0">🌿 Friends</p>
-        <button onclick="toast('info','Add a friend by username! 🌱')" style="width:26px;height:26px;border-radius:8px;background:rgba(82,183,136,0.15);border:1px solid rgba(82,183,136,0.3);color:var(--green-light);cursor:pointer;font-size:0.9rem;display:flex;align-items:center;justify-content:center;">+</button>
+        <div style="display:flex; align-items:center; gap:7px;">
+          <p class="section-eyebrow" style="margin:0">🌿 Friends</p>
+          <span id="friends-req-badge" style="display:none; padding:1px 7px; border-radius:999px; background:rgba(255,209,102,0.22); border:1px solid rgba(255,209,102,0.45); color:var(--yellow); font-family:'Baloo 2',sans-serif; font-size:0.66rem; font-weight:800;">0</span>
+        </div>
+        <button id="btn-add-friend" onclick="Friends.openAddModal()" title="Add Friend" style="width:28px;height:28px;border-radius:9px;background:rgba(82,183,136,0.16);border:1px solid rgba(82,183,136,0.35);color:var(--green-light);cursor:pointer;font-size:1rem;font-weight:800;display:flex;align-items:center;justify-content:center;transition:all 0.15s;">+</button>
       </div>
-      <p class="font-label text-xs font-bold mb-2" style="color:var(--green-light); letter-spacing:1px">ONLINE — <span id="online-friends">4</span></p>
+
+      <!-- Incoming Friend Requests -->
+      <div id="friends-requests" style="display:none; margin-bottom:12px;"></div>
+
+      <p class="font-label text-xs font-bold mb-2" style="color:var(--green-light); letter-spacing:1px">ONLINE — <span id="online-friends">0</span></p>
       <div id="friends-online"></div>
-      <p class="font-label text-xs font-bold mb-2 mt-3" style="color:var(--text-muted); letter-spacing:1px">OFFLINE — <span id="offline-friends">3</span></p>
+      <p class="font-label text-xs font-bold mb-2 mt-3" style="color:var(--text-muted); letter-spacing:1px">OFFLINE — <span id="offline-friends">0</span></p>
       <div id="friends-offline"></div>
     </div>
 
@@ -365,6 +372,7 @@
 </div>
 
 <script src="./js/lobby.js"></script>
-<script src="./js/matchmaking.js"></script> 
+<script src="./js/matchmaking.js"></script>
+<script src="./js/friends.js"></script>
 </body>
 </html>

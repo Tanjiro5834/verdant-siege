@@ -660,6 +660,117 @@ body {
 .invite-btn:hover {
   background: rgba(82, 183, 136, 0.28);
 }
+.friend-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.unfriend-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.55;
+  transition: all 0.15s;
+}
+.friend-row:hover .unfriend-btn {
+  opacity: 1;
+}
+.unfriend-btn:hover {
+  background: rgba(230, 57, 70, 0.2);
+  border-color: rgba(230, 57, 70, 0.4);
+  color: #ff6b78;
+}
+.friend-req-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 209, 102, 0.09);
+  border: 1px solid rgba(255, 209, 102, 0.28);
+  margin-bottom: 6px;
+}
+.req-act-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid;
+  cursor: pointer;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+.req-act-btn.accept {
+  background: rgba(82, 183, 136, 0.2);
+  border-color: rgba(82, 183, 136, 0.45);
+  color: var(--green-light);
+}
+.req-act-btn.accept:hover {
+  background: rgba(82, 183, 136, 0.35);
+}
+.req-act-btn.decline {
+  background: rgba(230, 57, 70, 0.16);
+  border-color: rgba(230, 57, 70, 0.38);
+  color: #ff6b78;
+}
+.req-act-btn.decline:hover {
+  background: rgba(230, 57, 70, 0.3);
+}
+.search-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 7px;
+}
+.challenge-opt-btn {
+  flex: 1;
+  padding: 10px 8px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  text-align: center;
+}
+.challenge-opt-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-light);
+}
+.challenge-opt-btn.selected {
+  background: rgba(82, 183, 136, 0.2);
+  border-color: var(--green-light);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(82, 183, 136, 0.25);
+}
+.challenge-opt-btn.selected-purple {
+  background: rgba(123, 44, 191, 0.24);
+  border-color: #c77dff;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(123, 44, 191, 0.3);
+}
 
 /* ── CHAT ── */
 #chat-box {

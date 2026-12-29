@@ -94,9 +94,7 @@ const CHAT_SEED = [
 document.addEventListener("DOMContentLoaded", async () => {
   buildBgParticles();
   buildBattlefield();
-  buildFriends();
   seedChat();
-  startOnlineCounter();
   startCoinFlicker();
 
   document.querySelectorAll(".modal-overlay").forEach((m) => {

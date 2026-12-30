@@ -102,6 +102,10 @@ const Game = (() => {
     ctx.lastEventId = data.last_event?.id ?? 0;
 
     configurePvPLayout();
+    if (data.my_cosmetics && typeof applyCachedBoardCosmetics === 'function') {
+      sessionStorage.setItem('equipped_cosmetics', JSON.stringify(data.my_cosmetics));
+      applyCachedBoardCosmetics(data.my_cosmetics);
+    }
     syncCatalog(data.catalog);
     syncMatchChat(data.chat, { initial: true });
 
@@ -373,6 +377,10 @@ const Game = (() => {
         <div class="go-stat-pill" style="border-color:rgba(255,209,102,0.45); color:var(--yellow)">
           🪙 +${summary.coins_earned ?? 0} Coins
         </div>
+        ${summary.gems_earned ? `
+        <div class="go-stat-pill" style="border-color:rgba(199,125,255,0.48); color:#e0aaff">
+          💎 +${summary.gems_earned} Gems
+        </div>` : ''}
         <div class="go-stat-pill">
           ${modeName} · Wave ${data.wave ?? ctx.wave}/${data.max_waves ?? 5}
         </div>
@@ -472,21 +480,39 @@ const Game = (() => {
       quotaEl.textContent = left > 0 ? `${left}/${data.wave_quota} deploys` : `0/${data.wave_quota} full`;
     }
 
-    // Update PvP Players Pill Bar
+    // Update PvP Players Pill Bar (including opponent-visible equipped frames!)
+    const pillFrameMap = {
+      skin_plant_sprout:   'pill-frame-sprout',
+      skin_zombie_cone:    'pill-frame-cone',
+      skin_zombie_classic: 'pill-frame-zombie',
+      skin_plant_gold:     'pill-frame-gold',
+    };
+    const allPillFrames = Object.values(pillFrameMap);
+
     const plantTag  = document.getElementById('pvp-plant-tag');
     const zombieTag = document.getElementById('pvp-zombie-tag');
     if (plantTag && data.plant_player) {
       const pMe   = ctx.side === 'plants' ? ' (YOU)' : '';
+      const pVip  = data.plant_player.battle_pass ? ' 👑' : '';
       const pWarn = data.plant_player.timeouts > 0 ? ` ⚠️${data.plant_player.timeouts}/3` : '';
-      plantTag.textContent = `🌿 ${data.plant_player.username}${pMe}${pWarn}`;
+      plantTag.textContent = `🌿 ${data.plant_player.username}${pVip}${pMe}${pWarn}`;
       plantTag.title       = `${data.plant_player.username} (ELO ${data.plant_player.elo})`;
+      plantTag.classList.remove(...allPillFrames);
+      if (pillFrameMap[data.plant_player.frame_skin]) {
+        plantTag.classList.add(pillFrameMap[data.plant_player.frame_skin]);
+      }
       plantTag.classList.toggle('active-turn', data.current_turn === 'plants');
     }
     if (zombieTag && data.zombie_player) {
       const zMe   = ctx.side === 'zombies' ? ' (YOU)' : '';
+      const zVip  = data.zombie_player.battle_pass ? ' 👑' : '';
       const zWarn = data.zombie_player.timeouts > 0 ? ` ⚠️${data.zombie_player.timeouts}/3` : '';
-      zombieTag.textContent = `🧟 ${data.zombie_player.username}${zMe}${zWarn}`;
+      zombieTag.textContent = `🧟 ${data.zombie_player.username}${zVip}${zMe}${zWarn}`;
       zombieTag.title       = `${data.zombie_player.username} (ELO ${data.zombie_player.elo})`;
+      zombieTag.classList.remove(...allPillFrames);
+      if (pillFrameMap[data.zombie_player.frame_skin]) {
+        zombieTag.classList.add(pillFrameMap[data.zombie_player.frame_skin]);
+      }
       zombieTag.classList.toggle('active-turn', data.current_turn === 'zombies');
     }
 

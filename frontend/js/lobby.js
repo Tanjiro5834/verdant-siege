@@ -139,7 +139,7 @@ async function loadLobbyData(token) {
       return;
     }
 
-    updateUserUI(data.user);
+    updateUserUI(data.user, data.equipped);
     buildMatchHistory(data.recent_matches);
     buildMiniLeaderboard(data.leaderboard, data.user.id);
     buildFullLeaderboard(data.leaderboard, data.user.id);
@@ -207,7 +207,7 @@ function useMockFallback() {
 // ══════════════════════════════════════════════
 // UPDATE USER UI
 // ══════════════════════════════════════════════
-function updateUserUI(user) {
+function updateUserUI(user, equipped = null) {
   const displayName = user.display_name || user.username;
   const elo         = Number(user.elo_rating) || 1200;
 
@@ -221,9 +221,11 @@ function updateUserUI(user) {
     navAvatar.innerHTML = `<img src="${user.avatar_url}" style="width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.parentElement.textContent='🌻'" />`;
   }
 
-  // Navbar coins
+  // Navbar coins & gems
   const coinEl = document.getElementById("coin-count");
   if (coinEl) coinEl.textContent = Number(user.coins).toLocaleString();
+  const gemEl = document.getElementById("gem-count");
+  if (gemEl) gemEl.textContent = Number(user.gems ?? 0).toLocaleString();
 
   // Profile card username
   const profileName = document.getElementById("profile-username");
@@ -279,6 +281,48 @@ function updateUserUI(user) {
   sessionStorage.setItem("username", user.username);
   sessionStorage.setItem("elo", elo);
   sessionStorage.setItem("coins", user.coins);
+  sessionStorage.setItem("gems", user.gems ?? 0);
+
+  if (equipped) {
+    applyLobbyCosmetics(equipped);
+  }
+}
+
+function applyLobbyCosmetics(equipped) {
+  sessionStorage.setItem("equipped_cosmetics", JSON.stringify(equipped || {}));
+
+  const ring      = document.querySelector(".avatar-ring");
+  const navAvatar = document.getElementById("nav-avatar");
+  const frame     = equipped?.frame_skin || "";
+
+  const frameClasses = ["frame-sprout", "frame-cone", "frame-zombie", "frame-gold"];
+  if (ring) ring.classList.remove(...frameClasses);
+  if (navAvatar) navAvatar.classList.remove(...frameClasses);
+
+  const clsMap = {
+    skin_plant_sprout:   "frame-sprout",
+    skin_zombie_cone:    "frame-cone",
+    skin_zombie_classic: "frame-zombie",
+    skin_plant_gold:     "frame-gold",
+  };
+  if (clsMap[frame]) {
+    if (ring) ring.classList.add(clsMap[frame]);
+    if (navAvatar) navAvatar.classList.add(clsMap[frame]);
+  }
+
+  // VIP Battle Pass badge next to profile username
+  const profileName = document.getElementById("profile-username");
+  if (profileName) {
+    const existingVip = document.getElementById("lobby-vip-tag");
+    if (existingVip) existingVip.remove();
+    if (equipped?.battle_pass) {
+      const vip = document.createElement("span");
+      vip.id = "lobby-vip-tag";
+      vip.className = "vip-s4-badge";
+      vip.textContent = "🌿 S4";
+      profileName.appendChild(vip);
+    }
+  }
 }
 
 // ══════════════════════════════════════════════
@@ -671,6 +715,9 @@ function buyItem(name, cost) {
 }
 function openModal(id) {
   document.getElementById(id).classList.add("open");
+  if (id === "shop-modal" && window.Shop) {
+    window.Shop.refresh();
+  }
 }
 function closeModal(id) {
   document.getElementById(id).classList.remove("open");

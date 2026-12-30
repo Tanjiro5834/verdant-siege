@@ -985,13 +985,119 @@ body {
   }
 }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 4px;
+/* ══════════════════════════════════════════
+       EQUIPPED COSMETIC BOARD THEMES & FRAMES
+    ══════════════════════════════════════════ */
+/* 🌅 Golden Dusk Board */
+body[data-board-theme="sunset"] {
+  background: radial-gradient(
+    ellipse at 35% 0%,
+    #9e5b24 0%,
+    #59341c 34%,
+    #221512 100%
+  );
 }
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
+body[data-board-theme="sunset"] #hud,
+body[data-board-theme="sunset"] #card-tray {
+  background: rgba(28, 16, 10, 0.78);
+  border-color: rgba(255, 183, 77, 0.28);
+}
+body[data-board-theme="sunset"] .cell.row-0,
+body[data-board-theme="sunset"] .cell.row-2,
+body[data-board-theme="sunset"] .cell.row-4 {
+  background: rgba(140, 88, 36, 0.28);
+}
+body[data-board-theme="sunset"] .cell.row-1,
+body[data-board-theme="sunset"] .cell.row-3 {
+  background: rgba(108, 72, 34, 0.22);
+}
+
+/* 🪦 Moonlit Lawn Board */
+body[data-board-theme="graveyard"] {
+  background: radial-gradient(
+    ellipse at 40% 0%,
+    #4c3273 0%,
+    #261a3f 36%,
+    #120c20 100%
+  );
+}
+body[data-board-theme="graveyard"] #hud,
+body[data-board-theme="graveyard"] #card-tray {
+  background: rgba(16, 11, 28, 0.8);
+  border-color: rgba(199, 125, 255, 0.28);
+}
+body[data-board-theme="graveyard"] .cell.row-0,
+body[data-board-theme="graveyard"] .cell.row-2,
+body[data-board-theme="graveyard"] .cell.row-4 {
+  background: rgba(90, 56, 140, 0.25);
+}
+body[data-board-theme="graveyard"] .cell.row-1,
+body[data-board-theme="graveyard"] .cell.row-3 {
+  background: rgba(65, 42, 105, 0.2);
+}
+
+/* 🌙 Night Board Skin */
+body[data-board-theme="night"] {
+  background: radial-gradient(
+    ellipse at 35% 0%,
+    #1b4d6e 0%,
+    #0e283c 36%,
+    #06121c 100%
+  );
+}
+body[data-board-theme="night"] #hud,
+body[data-board-theme="night"] #card-tray {
+  background: rgba(6, 16, 26, 0.82);
+  border-color: rgba(144, 224, 239, 0.28);
+}
+body[data-board-theme="night"] .cell.row-0,
+body[data-board-theme="night"] .cell.row-2,
+body[data-board-theme="night"] .cell.row-4 {
+  background: rgba(26, 92, 122, 0.26);
+}
+body[data-board-theme="night"] .cell.row-1,
+body[data-board-theme="night"] .cell.row-3 {
+  background: rgba(18, 68, 94, 0.2);
+}
+
+/* Equipped Card Tray Frames (own cards) */
+body[data-card-frame="skin_plant_sprout"] .plant-card:not(.active-card),
+body[data-card-frame="skin_plant_sprout"] .zombie-card:not(.active-card) {
+  border-color: rgba(82, 183, 136, 0.72);
+  box-shadow: 0 0 12px rgba(82, 183, 136, 0.25) inset;
+}
+body[data-card-frame="skin_zombie_cone"] .plant-card:not(.active-card),
+body[data-card-frame="skin_zombie_cone"] .zombie-card:not(.active-card) {
+  border-color: rgba(251, 133, 0, 0.78);
+  box-shadow: 0 0 12px rgba(251, 133, 0, 0.26) inset;
+}
+body[data-card-frame="skin_zombie_classic"] .plant-card:not(.active-card),
+body[data-card-frame="skin_zombie_classic"] .zombie-card:not(.active-card) {
+  border-color: rgba(199, 125, 255, 0.8);
+  box-shadow: 0 0 14px rgba(157, 78, 221, 0.3) inset;
+}
+body[data-card-frame="skin_plant_gold"] .plant-card:not(.active-card),
+body[data-card-frame="skin_plant_gold"] .zombie-card:not(.active-card) {
+  border-color: #ffd166;
+  box-shadow: 0 0 14px rgba(255, 209, 102, 0.35) inset;
+}
+
+/* Opponent-visible PvP HUD Player Pill Frames */
+.pvp-side-pill.pill-frame-sprout {
+  border-color: #52b788;
+  box-shadow: 0 0 10px rgba(82, 183, 136, 0.45);
+}
+.pvp-side-pill.pill-frame-cone {
+  border-color: #fb8500;
+  box-shadow: 0 0 10px rgba(251, 133, 0, 0.45);
+}
+.pvp-side-pill.pill-frame-zombie {
+  border-color: #c77dff;
+  box-shadow: 0 0 11px rgba(199, 125, 255, 0.5);
+}
+.pvp-side-pill.pill-frame-gold {
+  border-color: #ffd166;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.65);
 }
 
 /* ══════════════════════════════════════════

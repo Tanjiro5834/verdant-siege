@@ -21,9 +21,12 @@
   <div class="nav-logo">🌻 VERDANT SIEGE</div>
 
   <div class="flex items-center gap-2">
-    <!-- Coins -->
+    <!-- Coins & Gems -->
     <div class="nav-coins">
-      <span>🪙</span><span id="coin-count">4,250</span>
+      <span>🪙</span><span id="coin-count">500</span>
+    </div>
+    <div class="nav-gems">
+      <span>💎</span><span id="gem-count">0</span>
     </div>
     <!-- Nav buttons -->
     <button class="nav-btn" onclick="openModal('shop-modal')">
@@ -271,36 +274,27 @@
 
 <!-- SHOP -->
 <div class="modal-overlay" id="shop-modal">
-  <div class="modal-box">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:18px;">
-      <h2 class="font-game text-xl" style="color:var(--yellow); letter-spacing:1px">🛒 Garden Shop</h2>
-      <button onclick="closeModal('shop-modal')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.2rem;">✕</button>
+  <div class="modal-box" style="max-width:580px">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+      <h2 class="font-game text-2xl" style="color:var(--yellow); letter-spacing:1.2px">🛒 Garden Shop & Locker</h2>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="nav-coins" style="padding:3px 11px; font-size:0.8rem">🪙 <span id="shop-coins">0</span></span>
+        <span class="nav-gems" style="padding:3px 11px; font-size:0.8rem">💎 <span id="shop-gems">0</span></span>
+        <button onclick="closeModal('shop-modal')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:1.2rem;margin-left:4px">✕</button>
+      </div>
     </div>
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-      <div class="glass p-4 text-center" style="cursor:pointer" onclick="buyItem('XP Boost 2x 🚀', 500)">
-        <div style="font-size:2rem; margin-bottom:6px">🚀</div>
-        <p class="font-label font-bold text-sm" style="color:var(--text-light)">XP Boost 2×</p>
-        <p class="font-label text-xs" style="color:var(--text-muted)">1 hour</p>
-        <p class="font-label font-bold text-xs mt-2" style="color:var(--yellow)">🪙 500</p>
-      </div>
-      <div class="glass p-4 text-center" style="cursor:pointer" onclick="buyItem('Zombie Skin 🧟', 1200)">
-        <div style="font-size:2rem; margin-bottom:6px">🧟</div>
-        <p class="font-label font-bold text-sm" style="color:var(--text-light)">Zombie Skin</p>
-        <p class="font-label text-xs" style="color:var(--text-muted)">Avatar frame</p>
-        <p class="font-label font-bold text-xs mt-2" style="color:var(--yellow)">🪙 1,200</p>
-      </div>
-      <div class="glass p-4 text-center" style="cursor:pointer" onclick="buyItem('Sun Pack ☀️', 300)">
-        <div style="font-size:2rem; margin-bottom:6px">☀️</div>
-        <p class="font-label font-bold text-sm" style="color:var(--text-light)">Sun Pack</p>
-        <p class="font-label text-xs" style="color:var(--text-muted)">+500 in-game suns</p>
-        <p class="font-label font-bold text-xs mt-2" style="color:var(--yellow)">🪙 300</p>
-      </div>
-      <div class="glass p-4 text-center" style="cursor:pointer" onclick="buyItem('Battle Pass 🌿', 2500)">
-        <div style="font-size:2rem; margin-bottom:6px">🌿</div>
-        <p class="font-label font-bold text-sm" style="color:var(--text-light)">Battle Pass</p>
-        <p class="font-label text-xs" style="color:var(--text-muted)">Season 4</p>
-        <p class="font-label font-bold text-xs mt-2" style="color:var(--yellow)">🪙 2,500</p>
-      </div>
+
+    <!-- Category Filter Tabs -->
+    <div class="shop-tabs" id="shop-tabs">
+      <button type="button" class="shop-tab active" data-tab="all" onclick="Shop.setTab('all')">🌟 All</button>
+      <button type="button" class="shop-tab" data-tab="cosmetics" onclick="Shop.setTab('cosmetics')">🎨 Boards & Frames</button>
+      <button type="button" class="shop-tab" data-tab="boosts" onclick="Shop.setTab('boosts')">🚀 Boosts & Pass</button>
+      <button type="button" class="shop-tab" data-tab="locker" onclick="Shop.setTab('locker')">🎒 My Locker</button>
+    </div>
+
+    <!-- Dynamic Items Grid -->
+    <div class="shop-grid" id="shop-grid">
+      <p style="grid-column:1/-1;text-align:center;padding:24px;color:var(--text-muted);font-family:'Baloo 2',sans-serif;">Loading Garden Shop… 🌱</p>
     </div>
   </div>
 </div>
@@ -380,5 +374,6 @@
 <script src="./js/lobby.js"></script>
 <script src="./js/matchmaking.js"></script>
 <script src="./js/friends.js"></script>
+<script src="./js/shop.js"></script>
 </body>
 </html>

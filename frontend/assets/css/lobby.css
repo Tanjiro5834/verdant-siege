@@ -164,6 +164,19 @@ body {
   font-weight: 800;
   color: var(--yellow);
 }
+.nav-gems {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(199, 125, 255, 0.13);
+  border: 1px solid rgba(199, 125, 255, 0.34);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #e0aaff;
+}
 .nav-btn {
   background: rgba(255, 255, 255, 0.07);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -288,6 +301,160 @@ body {
   background: linear-gradient(135deg, var(--green-light), var(--purple));
   padding: 3px;
   flex-shrink: 0;
+  transition: all 0.25s ease;
+}
+.avatar-ring.frame-sprout,
+#nav-avatar.frame-sprout {
+  background: linear-gradient(135deg, #52b788, #95d5b2) !important;
+  box-shadow: 0 0 18px rgba(82, 183, 136, 0.75);
+}
+.avatar-ring.frame-cone,
+#nav-avatar.frame-cone {
+  background: linear-gradient(135deg, #fb8500, #ffd166) !important;
+  box-shadow: 0 0 18px rgba(251, 133, 0, 0.75);
+}
+.avatar-ring.frame-zombie,
+#nav-avatar.frame-zombie {
+  background: linear-gradient(135deg, #9d4edd, #c77dff) !important;
+  box-shadow: 0 0 20px rgba(157, 78, 221, 0.8);
+}
+.avatar-ring.frame-gold,
+#nav-avatar.frame-gold {
+  background: linear-gradient(135deg, #ffd166, #fff3b0, #fb8500) !important;
+  box-shadow: 0 0 22px rgba(255, 209, 102, 0.88);
+}
+.vip-s4-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(82, 183, 136, 0.22);
+  border: 1px solid var(--green-light);
+  color: var(--yellow);
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.65rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+/* ── GARDEN SHOP & LOCKER MODAL ── */
+.shop-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.shop-tab {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: var(--text-muted);
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.shop-tab:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-light);
+}
+.shop-tab.active {
+  background: rgba(255, 209, 102, 0.18);
+  border-color: rgba(255, 209, 102, 0.5);
+  color: var(--yellow);
+}
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+@media (max-width: 540px) {
+  .shop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.shop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.16s ease;
+}
+.shop-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+  transform: translateY(-2px);
+}
+.shop-card.is-equipped {
+  background: rgba(82, 183, 136, 0.13);
+  border-color: var(--green-light);
+  box-shadow: 0 0 18px rgba(82, 183, 136, 0.22);
+}
+.shop-slot-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-family: "Baloo 2", sans-serif;
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-muted);
+}
+.shop-act-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 0.96rem;
+  letter-spacing: 1px;
+  cursor: pointer;
+  border: 1.5px solid;
+  transition: all 0.15s ease;
+}
+.shop-act-btn.buy-coin {
+  background: rgba(255, 209, 102, 0.16);
+  border-color: rgba(255, 209, 102, 0.48);
+  color: var(--yellow);
+}
+.shop-act-btn.buy-coin:hover:not(:disabled) {
+  background: rgba(255, 209, 102, 0.28);
+}
+.shop-act-btn.buy-gem {
+  background: rgba(199, 125, 255, 0.18);
+  border-color: rgba(199, 125, 255, 0.48);
+  color: #e0aaff;
+}
+.shop-act-btn.buy-gem:hover:not(:disabled) {
+  background: rgba(199, 125, 255, 0.3);
+}
+.shop-act-btn.equip {
+  background: rgba(82, 183, 136, 0.18);
+  border-color: rgba(82, 183, 136, 0.48);
+  color: var(--green-light);
+}
+.shop-act-btn.equip:hover {
+  background: rgba(82, 183, 136, 0.3);
+}
+.shop-act-btn.equipped {
+  background: linear-gradient(135deg, #2d6a4f, #4a7c59);
+  border-color: #52b788;
+  color: #fff;
+}
+.shop-act-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 .avatar-inner {
   width: 100%;

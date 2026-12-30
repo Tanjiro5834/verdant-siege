@@ -914,6 +914,8 @@ function endGame(int $gameId, string $matchId, string $winner, PDO $db, string $
             best_streak        = ?,
             coins              = coins + ?,
             total_coins_earned = total_coins_earned + ?,
+            gems               = gems + ?,
+            total_gems_earned  = total_gems_earned + ?,
             updated_at         = NOW()
         WHERE id = ?
     ");
@@ -944,7 +946,9 @@ function endGame(int $gameId, string $matchId, string $winner, PDO $db, string $
             $cur  = $cur <= 0 ? $cur - 1 : -1;
         }
 
-        $coins = rewardCoins($mode, $isWin, $reason);
+        $eq    = getUserEquippedCosmetics($uid, $db);
+        $coins = rewardCoins($mode, $isWin, $reason, $pSide, $eq);
+        $gems  = rewardGems($mode, $isWin, $reason);
 
         $updUser->execute([
             $newElo,
@@ -954,6 +958,8 @@ function endGame(int $gameId, string $matchId, string $winner, PDO $db, string $
             $best,
             $coins,
             $coins,
+            $gems,
+            $gems,
             $uid,
         ]);
 
@@ -972,14 +978,59 @@ function endGame(int $gameId, string $matchId, string $winner, PDO $db, string $
     markQueueMatchCompleted($matchId, $winner);
 }
 
-function rewardCoins(string $mode, bool $isWin, string $reason): int
+function rewardCoins(string $mode, bool $isWin, string $reason, string $side = 'plants', array $equipped = []): int
 {
-    if ($isWin) {
-        return $mode === 'ranked' ? 50 : 35;
+    if (!$isWin && $reason === 'timeouts') return 0;
+
+    $base = $isWin
+        ? ($mode === 'ranked' ? 50 : 35)
+        : ($mode === 'ranked' ? 15 : 12);
+
+    $mult = 1.0;
+    if (($equipped['boost'] ?? null) === 'boost_xp_2x') {
+        $mult += 0.5;
+    } elseif (($equipped['boost'] ?? null) === 'boost_brain_2x' && $side === 'zombies') {
+        $mult += 0.5;
     }
-    // Don't reward AFK timeout forfeits
-    if ($reason === 'timeouts') return 0;
-    return $mode === 'ranked' ? 15 : 12;
+    if (!empty($equipped['battle_pass'])) {
+        $mult += 0.25;
+    }
+
+    return (int)round($base * $mult);
+}
+
+function rewardGems(string $mode, bool $isWin, string $reason): int
+{
+    if (!$isWin && $reason === 'timeouts') return 0;
+    if ($isWin) return $mode === 'ranked' ? 10 : 5;
+    return 2;
+}
+
+function getUserEquippedCosmetics(?int $userId, PDO $db): array
+{
+    $eq = [
+        'board_theme' => null,
+        'frame_skin'  => null,
+        'boost'       => null,
+        'battle_pass' => null,
+    ];
+    if (!$userId) return $eq;
+
+    $stmt = $db->prepare("
+        SELECT i.item_key, i.item_type
+        FROM user_inventory ui
+        JOIN items i ON i.id = ui.item_id
+        WHERE ui.user_id = ? AND ui.equipped = 1 AND ui.quantity > 0
+    ");
+    $stmt->execute([$userId]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $k = (string)$r['item_key'];
+        if (str_starts_with($k, 'cosmetic_board_'))  $eq['board_theme'] = $k;
+        elseif (str_starts_with($k, 'skin_'))        $eq['frame_skin']  = $k;
+        elseif ($r['item_type'] === 'boost')         $eq['boost']       = $k;
+        elseif ($r['item_type'] === 'battle_pass')   $eq['battle_pass'] = $k;
+    }
+    return $eq;
 }
 
 /** Stop matchmaking from re-serving a finished match. */
@@ -1052,12 +1103,14 @@ function buildResultSummary(array $g, int $gameId, int $userId, string $side, ?a
 
     $isWin = (($g['winner_side'] ?? '') === $side);
     $mode  = (string)($g['mode'] ?? 'casual');
+    $eq    = getUserEquippedCosmetics($userId, $db);
 
     return [
         'result'        => $mh['result'] ?? ($isWin ? 'win' : 'loss'),
         'elo_change'    => $mh ? (int)$mh['elo_change'] : 0,
         'elo_after'     => $mh ? (int)$mh['elo_after']  : null,
-        'coins_earned'  => rewardCoins($mode, $isWin, $reason),
+        'coins_earned'  => rewardCoins($mode, $isWin, $reason, $side, $eq),
+        'gems_earned'   => rewardGems($mode, $isWin, $reason),
         'duration_secs' => (int)($mh['duration_secs'] ?? $g['duration_secs'] ?? 0),
         'reason'        => $reason,
         'actor_side'    => $lastEvent['actor_side'] ?? null,
@@ -1071,6 +1124,12 @@ function buildStatePayload(int $gameId, string $matchId, string $side, int $user
     $limit     = TURN_TIME + ((int)($g['turn_number'] ?? 1) === 1 ? FIRST_TURN_BONUS : 0);
     $wave      = (int)($g['current_wave'] ?? 1);
     $lastEvent = getLastTurnEvent($gameId, $db);
+
+    $plantId   = isset($g['plant_player_id'])  ? (int)$g['plant_player_id']  : null;
+    $zombieId  = isset($g['zombie_player_id']) ? (int)$g['zombie_player_id'] : null;
+    $plantEq   = getUserEquippedCosmetics($plantId, $db);
+    $zombieEq  = getUserEquippedCosmetics($zombieId, $db);
+    $myEq      = $side === 'plants' ? $plantEq : $zombieEq;
 
     return [
         'match_id'       => $matchId,
@@ -1089,17 +1148,22 @@ function buildStatePayload(int $gameId, string $matchId, string $side, int $user
         'base_hp'        => (int)($g['base_hp'] ?? 30),
         'sun'            => $side === 'plants'  ? (int)($g['plant_sun'] ?? 0)    : null,
         'brain'          => $side === 'zombies' ? (int)($g['zombie_brain'] ?? 0) : null,
+        'my_cosmetics'   => $myEq,
         'plant_player'   => [
-            'user_id'  => isset($g['plant_player_id']) ? (int)$g['plant_player_id'] : null,
-            'username' => $g['plant_username'] ?? 'Plants',
-            'elo'      => isset($g['plant_elo']) ? (int)$g['plant_elo'] : 1200,
-            'timeouts' => (int)($g['plant_timeouts'] ?? 0),
+            'user_id'     => $plantId,
+            'username'    => $g['plant_username'] ?? 'Plants',
+            'elo'         => isset($g['plant_elo']) ? (int)$g['plant_elo'] : 1200,
+            'timeouts'    => (int)($g['plant_timeouts'] ?? 0),
+            'frame_skin'  => $plantEq['frame_skin'],
+            'battle_pass' => $plantEq['battle_pass'],
         ],
         'zombie_player'  => [
-            'user_id'  => isset($g['zombie_player_id']) ? (int)$g['zombie_player_id'] : null,
-            'username' => $g['zombie_username'] ?? 'Zombies',
-            'elo'      => isset($g['zombie_elo']) ? (int)$g['zombie_elo'] : 1200,
-            'timeouts' => (int)($g['zombie_timeouts'] ?? 0),
+            'user_id'     => $zombieId,
+            'username'    => $g['zombie_username'] ?? 'Zombies',
+            'elo'         => isset($g['zombie_elo']) ? (int)$g['zombie_elo'] : 1200,
+            'timeouts'    => (int)($g['zombie_timeouts'] ?? 0),
+            'frame_skin'  => $zombieEq['frame_skin'],
+            'battle_pass' => $zombieEq['battle_pass'],
         ],
         'units'          => getUnits($gameId, $db),
         'last_event'     => $lastEvent,

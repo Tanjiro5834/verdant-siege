@@ -53,6 +53,7 @@ function initState() {
 // INIT
 // ═══════════════════════════════════════════════════════
 window.addEventListener('DOMContentLoaded', () => {
+  applyCachedBoardCosmetics();
   state = initState();
   buildGrid();
   buildCards();
@@ -64,6 +65,28 @@ window.addEventListener('DOMContentLoaded', () => {
   startTurn('plant');
   startSunDrops();
 });
+
+function applyCachedBoardCosmetics(cosmetics = null) {
+  let eq = cosmetics;
+  if (!eq) {
+    try {
+      eq = JSON.parse(sessionStorage.getItem('equipped_cosmetics') || '{}');
+    } catch (_) {
+      eq = {};
+    }
+  }
+  const themeMap = {
+    cosmetic_board_sunset:    'sunset',
+    cosmetic_board_graveyard: 'graveyard',
+    cosmetic_board_night:     'night',
+  };
+  const theme = themeMap[eq?.board_theme] || '';
+  if (theme) document.body.dataset.boardTheme = theme;
+  else delete document.body.dataset.boardTheme;
+
+  if (eq?.frame_skin) document.body.dataset.cardFrame = eq.frame_skin;
+  else delete document.body.dataset.cardFrame;
+}
 
 // ═══════════════════════════════════════════════════════
 // GRID BUILD

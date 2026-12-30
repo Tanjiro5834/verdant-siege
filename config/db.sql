@@ -340,6 +340,9 @@ DELIMITER ;
 -- 13. SEED DATA — Items catalog
 -- =============================================================
 INSERT INTO items (item_key, item_type, name, emoji, coin_price, gem_price, description) VALUES
+  ('cosmetic_board_sunset',   'cosmetic',    'Golden Dusk Board',    '🌅', 250,   0,   'Warm golden-hour garden battlefield theme'),
+  ('cosmetic_board_graveyard','cosmetic',    'Moonlit Lawn Board',   '🪦', 400,   0,   'Eerie twilight violet graveyard lawn theme'),
+  ('skin_plant_sprout',       'skin',        'Emerald Sprout Frame', '🌿', 200,   0,   'Glowing emerald frame for your avatar & cards'),
   ('boost_xp_2x',       'boost',      'XP Boost 2×',     '🚀', 500,   0,   '1 hour XP multiplier'),
   ('skin_zombie_classic','skin',       'Zombie Skin',      '🧟', 1200,  0,   'Classic zombie avatar frame'),
   ('consumable_sun_500', 'consumable', 'Sun Pack',         '☀️', 300,   0,   '+500 in-game suns at match start'),

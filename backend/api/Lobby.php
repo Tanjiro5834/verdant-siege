@@ -64,9 +64,32 @@ try {
     // 4. Current user rank
     $rankPos = $matchRepo->getRankPosition((int)$userData['elo_rating']);
 
+    // 5. Equipped cosmetics
+    $eqStmt = $db->prepare("
+        SELECT i.item_key, i.item_type
+        FROM user_inventory ui
+        JOIN items i ON i.id = ui.item_id
+        WHERE ui.user_id = ? AND ui.equipped = 1 AND ui.quantity > 0
+    ");
+    $eqStmt->execute([$userId]);
+    $equipped = [
+        'board_theme' => null,
+        'frame_skin'  => null,
+        'boost'       => null,
+        'battle_pass' => null,
+    ];
+    foreach ($eqStmt->fetchAll(PDO::FETCH_ASSOC) as $eq) {
+        $k = (string)$eq['item_key'];
+        if (str_starts_with($k, 'cosmetic_board_'))     $equipped['board_theme'] = $k;
+        elseif (str_starts_with($k, 'skin_'))           $equipped['frame_skin']  = $k;
+        elseif ($eq['item_type'] === 'boost')           $equipped['boost']       = $k;
+        elseif ($eq['item_type'] === 'battle_pass')     $equipped['battle_pass'] = $k;
+    }
+
     respond(200, [
-        'success' => true,
-        'user'    => [
+        'success'  => true,
+        'equipped' => $equipped,
+        'user'     => [
             'id'             => $userData['id'],
             'username'       => $userData['username'],
             'display_name'   => $userData['display_name'] ?? $userData['username'],

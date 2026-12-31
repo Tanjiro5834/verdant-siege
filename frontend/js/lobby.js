@@ -532,7 +532,9 @@ async function pollLobbyChat(initial = false) {
     if (initial && msgs.length === 0 && renderedLobbyMsgIds.size === 0) {
       renderEmptyLobbyChat();
     }
+    const hadNew = msgs.some((m) => !renderedLobbyMsgIds.has(m.id));
     msgs.forEach((m) => renderLobbyChatMessage(m));
+    if (!initial && hadNew) window.SFX?.play("chat");
     if (typeof data.latest_id === "number" && data.latest_id > lobbyChatLastId) {
       lobbyChatLastId = data.latest_id;
     }
@@ -610,7 +612,10 @@ async function sendChat(overrideText = null) {
       return;
     }
     if (overrideText === null && inp) inp.value = "";
-    if (data.message) renderLobbyChatMessage(data.message);
+    if (data.message) {
+      renderLobbyChatMessage(data.message);
+      window.SFX?.play("chat");
+    }
   } catch (_) {
     toast("error", "⚠️ Chat server unreachable");
   } finally {
@@ -714,9 +719,13 @@ function buyItem(name, cost) {
   toast("success", `${name} purchased! ✓`);
 }
 function openModal(id) {
+  window.SFX?.play("click");
   document.getElementById(id).classList.add("open");
   if (id === "shop-modal" && window.Shop) {
     window.Shop.refresh();
+  }
+  if (id === "settings-modal" && window.SFX) {
+    window.SFX.syncSettingsModalControls();
   }
 }
 function closeModal(id) {

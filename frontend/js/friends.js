@@ -309,6 +309,7 @@ const Friends = (() => {
   async function respondRequest(friendshipId, decision) {
     try {
       const data = await postAPI('respond', { friendship_id: friendshipId, decision });
+      window.SFX?.play(decision === 'accept' ? 'sun' : 'click');
       notify(decision === 'accept' ? 'success' : 'info', data.message || 'Updated');
       const inp = document.getElementById('af-username-input');
       if (inp && inp.value.trim().length >= 2) onSearchInput(inp.value);
@@ -510,6 +511,7 @@ const Friends = (() => {
     }
 
     openModal('challenge-incoming-modal');
+    window.SFX?.play('matchFound');
     notify('info', `⚔️ ${ch.challenger?.username ?? 'A friend'} challenged you to a 1v1 duel!`);
 
     startModalCountdown('ci-timer-fill', 'ci-timer-num', ch.time_left ?? CHALLENGE_MAX, () => {

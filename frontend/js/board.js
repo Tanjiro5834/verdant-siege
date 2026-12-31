@@ -97,7 +97,8 @@ function buildGrid() {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const cell = document.createElement('div');
-      cell.className = `cell row-${r}`;
+      const turf = (r + c) % 2 === 0 ? 'turf-light' : 'turf-dark';
+      cell.className = `cell row-${r} ${turf}`;
       cell.id = `cell-${r}-${c}`;
       cell.dataset.row = r; cell.dataset.col = c;
       if (c <= 3) cell.classList.add('plant-zone');
@@ -183,11 +184,13 @@ function selectCard(side, id) {
   const def = side === 'plant' ? PLANTS[id] : ZOMBIES[id];
   const resource = side === 'plant' ? state.sun : state.brain;
   if (resource < def.cost) {
+    window.SFX?.play('invalid');
     gToast('te', `Not enough ${side === 'plant' ? '☀️ Sun' : '💀 Brains'}!`);
     return;
   }
   clearCardHighlight();
   state.selectedCard = { side, id };
+  window.SFX?.play('cardSelect');
   const el = document.getElementById(`${side === 'plant' ? 'p' : 'z'}card-${id}`);
   if (el) el.classList.add('active-card');
   // highlight valid cells
@@ -239,6 +242,7 @@ function onCellClick(r, c) {
 
   // Place unit
   placeUnit(r, c, side, def);
+  window.SFX?.play(side === 'plant' ? 'placePlant' : 'placeZombie');
 
   // Deduct resource
   if (side === 'plant') state.sun -= def.cost;
@@ -252,6 +256,29 @@ function onCellClick(r, c) {
   if (def.oneshot) {
     // Cherry Bomb: immediate splash damage
     setTimeout(() => cherrySplash(r, c), 300);
+  } else if (side === 'plant' && def.atk > 0) {
+    // Immediate reaction shot if a zombie is already in range in this lane!
+    setTimeout(() => fireSinglePlantImmediate(r, c), 140);
+  }
+}
+
+function fireSinglePlantImmediate(r, c) {
+  if (state.gameOver) return;
+  const u = state.board[r]?.[c];
+  if (!u || u.type !== 'plant' || !u.def.atk || u.def.oneshot) return;
+
+  for (let tc = c + 1; tc < COLS && (tc - c) <= (u.def.range ?? COLS); tc++) {
+    const z = state.board[r][tc];
+    if (!z || z.type !== 'zombie') continue;
+    const act = {
+      attacker: { r, c, u },
+      target:   { r, c: tc, u: z },
+      dmg:      u.def.atk,
+      proj:     u.def.proj,
+      slow:     u.def.slow,
+    };
+    fireProjectile(act, () => applyDamage(r, tc, u.def.atk, u.def.slow));
+    break;
   }
 }
 
@@ -261,6 +288,7 @@ function onCellRightClick(r, c) {
   if (!unit) return;
   if (unit.type === 'plant' && state.turn === 'plant') {
     removeUnit(r, c);
+    window.SFX?.play('shovel');
     state.sun += Math.floor(unit.def.cost * 0.5); // 50% refund
     updateCounters();
     gToast('ts', `🌿 Plant removed — +${Math.floor(unit.def.cost * 0.5)} ☀️ refunded`);
@@ -454,6 +482,7 @@ function runCombatPhase(cb) {
 // PROJECTILE (signature animation)
 // ═══════════════════════════════════════════════════════
 function fireProjectile(act, onHit) {
+  window.SFX?.play(act.slow ? 'shootSnow' : 'shootPea');
   const proj = act.proj;
   if (!proj) { onHit(); return; }
 
@@ -489,6 +518,7 @@ function applyDamage(r, c, dmg, slow) {
   const unit = state.board[r][c];
   if (!unit) return;
   unit.hp -= dmg;
+  window.SFX?.play('hit');
 
   // Flash
   const cell = getCell(r, c);
@@ -541,6 +571,7 @@ function floatDamage(r, c, dmg, color) {
 // CHERRY BOMB SPLASH
 // ═══════════════════════════════════════════════════════
 function cherrySplash(r, c) {
+  window.SFX?.play('explode');
   floatDamage(r, c, '💥', '#fb8500');
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
@@ -700,6 +731,7 @@ function spawnSunDrop() {
   el.style.setProperty('--fall-dist', fallDist + 'px');
   el.style.setProperty('--fall-dur', dur + 's');
   el.addEventListener('click', () => {
+    window.SFX?.play('sun');
     state.sun += 25;
     updateCounters();
     el.remove();
@@ -766,6 +798,7 @@ function spawnWave(wave) {
 }
 
 function showWaveAnnounce(wave) {
+  window.SFX?.play('wave');
   const el = document.getElementById('wave-announce');
   document.getElementById('wave-text').textContent = `⚠️ WAVE ${wave} INCOMING!`;
   el.classList.add('show');
@@ -805,6 +838,7 @@ function showTurnBanner(side) {
 // FLASH INVALID
 // ═══════════════════════════════════════════════════════
 function flashInvalid(r, c) {
+  window.SFX?.play('invalid');
   const cell = getCell(r, c);
   cell.classList.add('invalid-drop');
   setTimeout(() => cell.classList.remove('invalid-drop'), 400);
@@ -827,6 +861,7 @@ function triggerGameOver(result) {
   state.gameOver = true;
   clearInterval(state.timerInterval);
   clearInterval(state.sunDropInterval);
+  window.SFX?.play(result === 'win' ? 'victory' : 'defeat');
 
   const overlay = document.getElementById('gameover-overlay');
   const emoji   = document.getElementById('go-emoji');

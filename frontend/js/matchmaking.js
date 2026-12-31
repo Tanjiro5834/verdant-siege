@@ -104,6 +104,7 @@ const MM = (() => {
       const res = await api('join', { mode });
       if (!res.success) throw new Error(res.error || 'Failed to join queue');
 
+      window.SFX?.play('click');
       showToast('info', `${mode === 'casual' ? '🌱' : '🏆'} Joined ${mode} queue!`);
       updateQueueCount(mode, res.queue_size);
       pollLoop();
@@ -255,6 +256,7 @@ const MM = (() => {
     setConfirmBtn('✅ ACCEPT', false);
     showMatchFoundModal();
     startConfirmCountdown();
+    window.SFX?.play('matchFound');
     showToast('success', '🌻 Match found! Confirm to battle!');
   }
 

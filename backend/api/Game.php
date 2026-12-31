@@ -179,10 +179,12 @@ function actionPlaceUnit(array $body, array $player, PDO $db): void
     $occ->execute([(int)$game['id'], $row, $col]);
     if ($occ->fetch()) fail($db, 400, 'Cell already occupied');
 
-    $db->prepare("
+    $insUnit = $db->prepare("
         INSERT INTO game_units (game_id, unit_key, side, row_pos, col_pos, hp, max_hp, placed_at_turn)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ")->execute([(int)$game['id'], $unitKey, $side, $row, $col, $stats['hp'], $stats['hp'], (int)$game['turn_number']]);
+    ");
+    $insUnit->execute([(int)$game['id'], $unitKey, $side, $row, $col, $stats['hp'], $stats['hp'], (int)$game['turn_number']]);
+    $newUnitId = (int)$db->lastInsertId();
 
     if ($side === 'plants') {
         $db->prepare("UPDATE games SET plant_sun = plant_sun - ? WHERE id=?")->execute([$cost, $game['id']]);
@@ -191,14 +193,31 @@ function actionPlaceUnit(array $body, array $player, PDO $db): void
            ->execute([$cost, $game['id']]);
     }
 
-    logAction((int)$game['id'], (int)$game['turn_number'], 'place_unit', $side,
-        ['unit_key' => $unitKey, 'row' => $row, 'col' => $col, 'cost' => $cost], $db);
+    // Immediate PvZ reaction attack: if an attacking plant is placed when a zombie is already in range, fire immediately!
+    $deployCombatLog = [];
+    $firedUnitId     = null;
+    if ($side === 'plants' && (int)($stats['atk'] ?? 0) > 0) {
+        $deployCombatLog = runDeployPlantAttack((int)$game['id'], $newUnitId, $unitKey, $row, $col, $stats, $db);
+        if (!empty($deployCombatLog)) {
+            $firedUnitId = $newUnitId;
+        }
+    }
+
+    $actionPayload = ['unit_key' => $unitKey, 'row' => $row, 'col' => $col, 'cost' => $cost];
+    if ($firedUnitId !== null) {
+        $actionPayload['fired_unit_id'] = $firedUnitId;
+        $actionPayload['combat_log']    = $deployCombatLog;
+    }
+    logAction((int)$game['id'], (int)$game['turn_number'], 'place_unit', $side, $actionPayload, $db);
 
     $db->commit();
     pushTick($matchId);
 
     $payload = buildStatePayload((int)$game['id'], $matchId, $side, $userId, $db);
-    respond(200, array_merge($payload, ['success' => true]));
+    respond(200, array_merge($payload, [
+        'success'    => true,
+        'combat_log' => $deployCombatLog,
+    ]));
 }
 
 /** POST remove_unit (Plant Shovel) — Body: { match_id, row, col } */
@@ -426,7 +445,7 @@ function advanceTurn(array $game, string $side, PDO $db): array
     $matchId = (string)$game['match_uuid'];
 
     if ($side === 'plants') {
-        $log          = runPlantAttacks($gameId, $db);
+        $log          = runPlantAttacks($gameId, $db, (int)$game['turn_number']);
         $flowerIncome = sunIncome($gameId, $db);
         $totalIncome  = BASE_SUN_REGEN + $flowerIncome;
 
@@ -587,10 +606,73 @@ function hurtUnit(array &$grid, array $unit, int $dmg, PDO $db): array
     return [$hp, false];
 }
 
-function runPlantAttacks(int $gameId, PDO $db): array
+/**
+ * Immediate reaction shot when a plant is placed into a lane that already has a zombie in range.
+ * Counts as that unit's attack for the current turn so turn DPS remains balanced.
+ */
+function runDeployPlantAttack(int $gameId, int $unitId, string $unitKey, int $r, int $c, array $stats, PDO $db): array
 {
     $log  = [];
     $grid = buildGrid(getUnitsRaw($gameId, $db));
+
+    if (!empty($stats['splash'])) {
+        $targets = [];
+        for ($dr = -1; $dr <= 1; $dr++) {
+            for ($dc = -1; $dc <= 1; $dc++) {
+                $t = $grid[$r + $dr][$c + $dc] ?? null;
+                if ($t && $t['side'] === 'zombies') $targets[] = $t;
+            }
+        }
+        if (!$targets) return [];
+        foreach ($targets as $t) {
+            [$left, $killed] = hurtUnit($grid, $t, (int)$stats['atk'], $db);
+            $log[] = attackEntry('attack', $r, $c, $unitKey, $t, (int)$stats['atk'], $left, $killed);
+        }
+        $db->prepare("DELETE FROM game_units WHERE id=?")->execute([$unitId]);
+        $log[] = ['type' => 'explode', 'row' => $r, 'col' => $c];
+        return $log;
+    }
+
+    for ($tc = $c + 1; $tc < COLS && ($tc - $c) <= (int)$stats['range']; $tc++) {
+        $t = $grid[$r][$tc] ?? null;
+        if (!$t || $t['side'] !== 'zombies') continue;
+
+        [$left, $killed] = hurtUnit($grid, $t, (int)$stats['atk'], $db);
+        if (!$killed && !empty($stats['slow'])) {
+            $db->prepare("UPDATE game_units SET slowed=1 WHERE id=?")->execute([$t['id']]);
+        }
+        $log[] = attackEntry('attack', $r, $c, $unitKey, $t, (int)$stats['atk'], $left, $killed, !empty($stats['slow']));
+        break;
+    }
+
+    return $log;
+}
+
+function getAlreadyFiredUnitIds(int $gameId, int $turnNumber, PDO $db): array
+{
+    if ($turnNumber <= 0) return [];
+    $stmt = $db->prepare("
+        SELECT payload
+        FROM game_actions
+        WHERE game_id = ? AND turn_number = ? AND action_type = 'place_unit'
+    ");
+    $stmt->execute([$gameId, $turnNumber]);
+    $ids = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $raw) {
+        if (!$raw) continue;
+        $p = json_decode((string)$raw, true);
+        if (!empty($p['fired_unit_id'])) {
+            $ids[(int)$p['fired_unit_id']] = true;
+        }
+    }
+    return $ids;
+}
+
+function runPlantAttacks(int $gameId, PDO $db, int $turnNumber = 0): array
+{
+    $log          = [];
+    $grid         = buildGrid(getUnitsRaw($gameId, $db));
+    $alreadyFired = getAlreadyFiredUnitIds($gameId, $turnNumber, $db);
 
     for ($r = 0; $r < ROWS; $r++) {
         if (empty($grid[$r])) continue;
@@ -600,6 +682,7 @@ function runPlantAttacks(int $gameId, PDO $db): array
         foreach ($cols as $c) {
             $unit = $grid[$r][$c] ?? null;
             if (!$unit || $unit['side'] !== 'plants') continue;
+            if (isset($alreadyFired[(int)$unit['id']])) continue;
             $stats = UnitCatalog::get($unit['unit_key']);
             if (!$stats || $stats['atk'] <= 0) continue;
 
@@ -1054,13 +1137,15 @@ function logAction(int $gameId, int $turn, string $type, string $side, array $pa
     ")->execute([$gameId, $turn, $type, $side, json_encode($payload)]);
 }
 
-/** Latest turn-ending or surrender event so BOTH clients can replay animations & alerts. */
+/** Latest combat/turn/surrender event so BOTH clients can replay projectiles, deploy shots, & alerts. */
 function getLastTurnEvent(int $gameId, PDO $db): ?array
 {
     $stmt = $db->prepare("
         SELECT id, turn_number, action_type, actor_side, payload
         FROM game_actions
-        WHERE game_id = ? AND action_type IN ('end_turn', 'surrender')
+        WHERE game_id = ?
+          AND (action_type IN ('end_turn', 'surrender')
+               OR (action_type = 'place_unit' AND payload LIKE '%combat_log%'))
         ORDER BY id DESC
         LIMIT 1
     ");

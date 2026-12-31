@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Londrina+Solid:wght@400;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-  <link rel="stylesheet" href="./assets/css/lobby.css">
+  <link rel="stylesheet" href="./assets/css/lobby.css?v=20261231b">
 </head>
 <body>
 
@@ -37,6 +37,7 @@
       <i class="fa fa-trophy" style="color:var(--yellow)"></i>
       <span class="hidden sm:inline">Leaderboard</span>
     </button>
+    <button class="nav-btn" data-sfx-mute-btn onclick="SFX.toggleMute()" title="Toggle Sound" style="padding:7px 11px;font-size:0.95rem">🔊</button>
     <button class="nav-btn" onclick="openModal('settings-modal')">
       <i class="fa fa-gear" style="color:var(--text-muted)"></i>
     </button>
@@ -319,15 +320,45 @@
     </div>
     <div style="display:flex; flex-direction:column; gap:14px;">
       <div>
-        <p class="font-label text-xs font-bold mb-2" style="color:var(--text-muted); letter-spacing:1.5px; text-transform:uppercase">Audio</p>
-        <label style="display:flex; align-items:center; justify-content:space-between; font-family:'Baloo 2',sans-serif; font-size:0.86rem; font-weight:700; color:var(--text-light); margin-bottom:10px">
-          🔊 Music Volume
-          <input type="range" min="0" max="100" value="70" style="width:120px; accent-color:var(--green-light)" />
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <p class="font-label text-xs font-bold" style="color:var(--text-muted); letter-spacing:1.5px; text-transform:uppercase; margin:0">Audio</p>
+          <button type="button" onclick="SFX.play('shootPea'); setTimeout(()=>SFX.play('sun'), 180)" style="padding:2px 10px;border-radius:999px;background:rgba(82,183,136,0.16);border:1px solid rgba(82,183,136,0.38);color:var(--green-light);font-family:'Baloo 2',sans-serif;font-size:0.72rem;font-weight:800;cursor:pointer">
+            🎵 Test SFX
+          </button>
+        </div>
+
+        <label style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-family:'Baloo 2',sans-serif;font-size:0.86rem;font-weight:700;color:var(--text-light);margin-bottom:10px">
+          <span>🔊 Master Sound</span>
+          <input type="checkbox" id="set-sound-enabled" checked style="accent-color:var(--green-light);width:17px;height:17px"
+                 onchange="SFX.updateSetting('soundEnabled', this.checked, { preview: true })" />
         </label>
-        <label style="display:flex; align-items:center; justify-content:space-between; font-family:'Baloo 2',sans-serif; font-size:0.86rem; font-weight:700; color:var(--text-light)">
-          🔈 SFX Volume
-          <input type="range" min="0" max="100" value="85" style="width:120px; accent-color:var(--green-light)" />
-        </label>
+
+        <div style="margin-bottom:10px">
+          <label style="display:flex;align-items:center;justify-content:space-between;font-family:'Baloo 2',sans-serif;font-size:0.84rem;font-weight:700;color:var(--text-light);margin-bottom:4px">
+            <span style="display:flex;align-items:center;gap:7px">
+              <input type="checkbox" id="set-music-enabled" checked style="accent-color:var(--green-light);width:15px;height:15px"
+                     onchange="SFX.updateSetting('musicEnabled', this.checked)" />
+              🎶 Garden Music
+            </span>
+            <span id="set-music-pct" style="color:var(--yellow);font-size:0.78rem">35%</span>
+          </label>
+          <input type="range" id="set-music-vol" min="0" max="100" value="35" style="width:100%;accent-color:var(--green-light)"
+                 oninput="document.getElementById('set-music-pct').textContent=this.value+'%'; SFX.updateSetting('musicVolume', Number(this.value)/100)" />
+        </div>
+
+        <div>
+          <label style="display:flex;align-items:center;justify-content:space-between;font-family:'Baloo 2',sans-serif;font-size:0.84rem;font-weight:700;color:var(--text-light);margin-bottom:4px">
+            <span style="display:flex;align-items:center;gap:7px">
+              <input type="checkbox" id="set-effects-enabled" checked style="accent-color:var(--green-light);width:15px;height:15px"
+                     onchange="SFX.updateSetting('effectsEnabled', this.checked, { preview: true })" />
+              💥 Battle & UI SFX
+            </span>
+            <span id="set-sfx-pct" style="color:var(--yellow);font-size:0.78rem">80%</span>
+          </label>
+          <input type="range" id="set-sfx-vol" min="0" max="100" value="80" style="width:100%;accent-color:var(--green-light)"
+                 oninput="document.getElementById('set-sfx-pct').textContent=this.value+'%'; SFX.updateSetting('sfxVolume', Number(this.value)/100)"
+                 onchange="SFX.play('sun')" />
+        </div>
       </div>
       <div style="height:1px; background:rgba(255,255,255,0.07)"></div>
       <div>
@@ -371,9 +402,10 @@
   </div>
 </div>
 
-<script src="./js/lobby.js"></script>
-<script src="./js/matchmaking.js"></script>
-<script src="./js/friends.js"></script>
-<script src="./js/shop.js"></script>
+<script src="./js/sfx.js?v=20261231b"></script>
+<script src="./js/lobby.js?v=20261231b"></script>
+<script src="./js/matchmaking.js?v=20261231b"></script>
+<script src="./js/friends.js?v=20261231b"></script>
+<script src="./js/shop.js?v=20261231b"></script>
 </body>
 </html>

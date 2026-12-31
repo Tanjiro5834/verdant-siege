@@ -286,6 +286,15 @@ const Game = (() => {
       }
 
       if (Array.isArray(ev.combat_log) && ev.combat_log.length > 0) {
+        // Ensure newly placed attacker is visible on the opponent's tab before its projectile flies!
+        if (ev.action_type === 'place_unit' && Array.isArray(data.units)) {
+          ev.combat_log.forEach(entry => {
+            if (entry.from && !state.board[entry.from.row]?.[entry.from.col]) {
+              const def = PLANTS[entry.from.unit];
+              if (def) placeUnit(entry.from.row, entry.from.col, 'plant', def);
+            }
+          });
+        }
         const durMs = animateCombatLog(ev.combat_log);
         if (durMs > 0) {
           ctx.animating = true;
@@ -410,9 +419,11 @@ const Game = (() => {
 
     if (announce && turnChanged && ctx.lastTurnNo !== -1) {
       if (ctx.myTurn) {
+        window.SFX?.play('turnYour');
         showTurnBanner(ctx.side === 'plants' ? 'plant' : 'zombie');
         gToast('ts', '⚡ Your turn!');
       } else {
+        window.SFX?.play('click');
         showTurnBanner(ctx.side === 'plants' ? 'zombie' : 'plant');
         gToast('ti', "⏳ Opponent's turn...");
       }
@@ -573,6 +584,10 @@ const Game = (() => {
       state.timerLeft = ctx.timeLeft;
       renderTimerValue();
 
+      if (ctx.myTurn && ctx.timeLeft > 0 && ctx.timeLeft <= 5) {
+        window.SFX?.play('turnTick');
+      }
+
       if (ctx.timeLeft <= 0) {
         clearInterval(ctx.uiTimer);
         // Probe state right after server grace window so stalled turns advance promptly
@@ -591,7 +606,8 @@ const Game = (() => {
   // ── SHOVEL MODE (PLANTS) ─────────────────────────────────────
   function toggleShovelMode() {
     if (!ctx.online || ctx.over || ctx.side !== 'plants') return;
-    if (!ctx.myTurn) { gToast('te', '⏳ You can only shovel on your turn!'); return; }
+    if (!ctx.myTurn) { window.SFX?.play('invalid'); gToast('te', '⏳ You can only shovel on your turn!'); return; }
+    window.SFX?.play('click');
     setShovelMode(!ctx.shovelMode);
     if (ctx.shovelMode) {
       gToast('ti', '🪏 Click a plant to shovel (50% ☀️ refund)');
@@ -640,6 +656,7 @@ const Game = (() => {
     // Optimistic removal
     state.board[r][c] = null;
     renderCell(r, c);
+    window.SFX?.play('shovel');
     state.sun += estRefund;
     updateCounters();
     setShovelMode(false);
@@ -670,10 +687,12 @@ const Game = (() => {
 
       const mySide = ctx.side === 'plants' ? 'plant' : 'zombie';
       if (side !== mySide) {
+        window.SFX?.play('invalid');
         gToast('te', `You are playing as ${ctx.side}!`);
         return;
       }
       if (!ctx.myTurn) {
+        window.SFX?.play('invalid');
         gToast('te', '⏳ Wait for your turn!');
         return;
       }
@@ -682,12 +701,14 @@ const Game = (() => {
 
       // Toggle off if clicking already selected card
       if (state.selectedCard && state.selectedCard.side === side && state.selectedCard.id === id) {
+        window.SFX?.play('click');
         state.selectedCard = null;
         clearCardHighlight();
         return;
       }
 
       if (side === 'zombie' && ctx.waveDeployed >= ctx.waveQuota) {
+        window.SFX?.play('invalid');
         gToast('ti', `🌊 Wave ${ctx.wave} deploy allowance full (${ctx.waveQuota}/${ctx.waveQuota})!`);
         return;
       }
@@ -697,12 +718,14 @@ const Game = (() => {
       if (!def) return;
 
       if (resource < def.cost) {
+        window.SFX?.play('invalid');
         gToast('te', `Not enough ${side === 'plant' ? '☀️ Sun' : '💀 Brains'}!`);
         return;
       }
 
       clearCardHighlight();
       state.selectedCard = { side, id };
+      window.SFX?.play('cardSelect');
       const el = document.getElementById(`${side === 'plant' ? 'p' : 'z'}card-${id}`);
       if (el) el.classList.add('active-card');
       highlightValidCells(side);
@@ -750,6 +773,7 @@ const Game = (() => {
 
       // Optimistic render (without triggering board.js offline cherrySplash!)
       placeUnit(r, c, side, def);
+      window.SFX?.play(side === 'plant' ? 'placePlant' : 'placeZombie');
       if (side === 'plant') state.sun -= def.cost;
       else {
         state.brain -= def.cost;
@@ -764,9 +788,7 @@ const Game = (() => {
         const data = await gameAPI('place_unit', {
           match_id: ctx.matchId, unit_key: id, row: r, col: c,
         });
-        clearBoard();
-        applyUnits(data.units);
-        applyState(data, { announce: false });
+        handleIncomingSnapshot(data);
       } catch (err) {
         gToast('te', `❌ ${err.message}`);
         state.board[r][c] = null;
@@ -868,10 +890,12 @@ const Game = (() => {
         setTimeout(() => {
           const plantDef = PLANTS[entry.from?.unit];
           const proj     = plantDef?.proj;
+          window.SFX?.play(plantDef?.slow ? 'shootSnow' : 'shootPea');
           if (proj && entry.from && entry.to) {
             spawnProjectileBetween(entry.from.row, entry.from.col, entry.to.row, entry.to.col, proj);
           }
           setTimeout(() => {
+            window.SFX?.play('hit');
             flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#52b788');
           }, proj ? 220 : 0);
         }, delay);
@@ -879,24 +903,28 @@ const Game = (() => {
         const delay = step * 180;
         step++;
         setTimeout(() => {
+          window.SFX?.play('explode');
           floatTextAt(entry.row, entry.col, '🍒💥', '#fb8500');
         }, delay);
       } else if (entry.type === 'zombie_attack') {
         const delay = step * 180;
         step++;
         setTimeout(() => {
+          window.SFX?.play('zombieBite');
           flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#ff6b78');
         }, delay);
       } else if (entry.type === 'base_damage') {
         const delay = step * 180;
         step++;
         setTimeout(() => {
+          window.SFX?.play('baseHit');
           floatDamageBase(entry.damage);
           gToast('te', `🏰 Base hit for -${entry.damage} HP!`);
         }, delay);
       } else if (entry.type === 'sun_income') {
         if (ctx.side === 'plants' && entry.amount > 0) {
           setTimeout(() => {
+            window.SFX?.play('sun');
             const detail = entry.sunflower_sun > 0
               ? ` (+${entry.passive_sun}☀️ + ${entry.sunflower_sun}🌻)`
               : '';
@@ -1020,6 +1048,7 @@ const Game = (() => {
       list.scrollTop = list.scrollHeight;
 
       if (!initial) {
+        window.SFX?.play('chat');
         if (m.kind === 'emote' || (!isMe && !ctx.chatOpen)) {
           showSpeechBubble(sideCls, `${sideIcon} ${m.username}: ${m.text}`);
         }

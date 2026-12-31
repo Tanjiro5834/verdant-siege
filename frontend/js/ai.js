@@ -158,6 +158,7 @@ const AI = (() => {
       const unit = state.board[r][c];
       if (!unit || unit.type !== 'plant') return;
       removeUnit(r, c);
+      window.SFX?.play('shovel');
       state.sun += Math.floor(unit.def.cost * 0.5);
       updateCounters();
       gToast('ts', `🌿 Shoveled — +${Math.floor(unit.def.cost * 0.5)} ☀️`);
@@ -184,12 +185,20 @@ const AI = (() => {
       if (state.sun < def.cost) { gToast('te', '☀️ Not enough sun!'); return; }
 
       placeUnit(r, c, 'plant', def);
+      window.SFX?.play('placePlant');
       state.sun -= def.cost;
       updateCounters();
       clearCardHighlight();
       state.selectedCard = null;
 
-      if (def.oneshot) setTimeout(() => cherrySplash(r, c), 300);
+      if (def.oneshot) {
+        setTimeout(() => cherrySplash(r, c), 260);
+      } else if (def.atk > 0) {
+        // Immediate reaction shot if a zombie is already detected in range!
+        setTimeout(() => {
+          if (!ai.gameOver) firePlantIfTargetInRange(r, c, { force: true });
+        }, 100);
+      }
     };
   }
 
@@ -274,24 +283,20 @@ const AI = (() => {
     // 1. Sunflower income
     sunflowerTick();
 
-    // 2. Plants attack zombies
-    plantAttackTick();
-
-    // 3. Zombies attack adjacent plants
+    // 2. Zombies attack adjacent plants & march left first so plants aim at their live tile
     zombieAttackTick();
-
-    // 4. Zombies march left
     zombieMarchTick();
 
-    // 5. Spawn next zombie from queue
+    // 3. Spawn next zombie from queue before plants scan lanes
     if (ai.tickCount % ai.preset.spawnInterval === 0) {
-      spawnNextZombie();
+      spawnNextZombie(false);
     }
 
-    // 6. Check wave complete
-    checkWaveComplete();
+    // 4. All attacking plants scan full range rightwards (shooting OVER any friendly plants ahead!)
+    plantAttackTick();
 
-    // 7. Check game over
+    // 5. Check wave complete & game over
+    checkWaveComplete();
     checkGameOver();
 
     // Re-render
@@ -322,41 +327,76 @@ const AI = (() => {
     }
   }
 
+  // ── SINGLE PLANT DETECTION & ATTACK (shoots OVER any friendly plants ahead in the row!) ──
+  function firePlantIfTargetInRange(r, c, { force = false } = {}) {
+    const plant = state.board[r]?.[c];
+    if (!plant || plant.type !== 'plant') return false;
+    if (!plant.def.atk || plant.def.atk <= 0 || plant.def.oneshot) return false;
+
+    const now = performance.now();
+    if (!force && plant.lastShotAt && (now - plant.lastShotAt) < 450) {
+      return false;
+    }
+
+    const range = plant.def.range ?? COLS;
+
+    // Scan right across the lane — explicitly skip empty cells AND friendly plants!
+    for (let tc = c + 1; tc <= Math.min(c + range, COLS - 1); tc++) {
+      const cellUnit = state.board[r][tc];
+      if (!cellUnit) continue;                   // empty cell — keep scanning right
+      if (cellUnit.type === 'plant') continue;   // friendly plant in front — shoot right over it!
+      if (cellUnit.type !== 'zombie') continue;
+      if (cellUnit.hp <= 0) continue;
+
+      plant.lastShotAt = now;
+      const targetZombie = cellUnit;
+      const dmg          = plant.def.atk;
+      const isSlow       = Boolean(plant.def.slow);
+      const dist         = tc - c;
+      const hitMs        = Math.max(130, Math.min(320, dist * 38));
+
+      window.SFX?.play(isSlow ? 'shootSnow' : 'shootPea');
+      fireProjectileVisual(r, c, tc, plant.def.proj, hitMs / 1000);
+
+      setTimeout(() => {
+        if (ai.gameOver) return;
+        // Track the actual zombie even if it marched 1 tile left while the pea was mid-flight!
+        let hitCol = tc;
+        if (state.board[r]?.[hitCol] !== targetZombie) {
+          hitCol = state.board[r] ? state.board[r].indexOf(targetZombie) : -1;
+        }
+        if (hitCol < 0) return; // already defeated by an earlier pea
+
+        targetZombie.hp -= dmg;
+        if (isSlow && targetZombie.hp > 0) {
+          targetZombie.slowed    = true;
+          targetZombie.slowTicks = 2;
+        }
+        window.SFX?.play('hit');
+        floatDmgAt(r, hitCol, dmg, isSlow ? '#90e0ef' : '#52b788');
+        if (targetZombie.hp <= 0) killUnit(r, hitCol);
+        else renderCell(r, hitCol);
+      }, hitMs);
+
+      return true;
+    }
+    return false;
+  }
+
+  function alertLaneDefenders(r) {
+    for (let c = 0; c < COLS; c++) {
+      const u = state.board[r]?.[c];
+      if (u && u.type === 'plant' && u.def.atk > 0 && !u.def.oneshot) {
+        firePlantIfTargetInRange(r, c, { force: false });
+      }
+    }
+  }
+
   // ── PLANT ATTACK TICK ─────────────────────────────────────────
   function plantAttackTick() {
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        const plant = state.board[r][c];
-        if (!plant || plant.type !== 'plant') continue;
-        if (!plant.def.atk || plant.def.atk <= 0) continue;
-
-        const range = plant.def.range ?? 1;
-
-        // Scan right — find first zombie within range
-        for (let tc = c + 1; tc <= Math.min(c + range, COLS - 1); tc++) {
-          const target = state.board[r][tc];
-          if (!target) continue;              // empty cell — keep scanning
-          if (target.type === 'plant') break; // friendly plant blocking — stop
-          if (target.type !== 'zombie') continue;
-
-          // Found a zombie in range — fire
-          const dmg = plant.def.atk;
-          fireProjectileVisual(r, c, tc, plant.def.proj);
-
-          // Capture tc in closure
-          ((targetRow, targetCol, damage) => {
-            setTimeout(() => {
-              const t = state.board[targetRow][targetCol];
-              if (!t || t.type !== 'zombie') return;
-              t.hp -= damage;
-              floatDmgAt(targetRow, targetCol, damage, '#52b788');
-              if (t.hp <= 0) killUnit(targetRow, targetCol);
-              else renderCell(targetRow, targetCol);
-            }, 250);
-          })(r, tc, dmg);
-
-          break; // one target per tick per plant
-        }
+        firePlantIfTargetInRange(r, c, { force: true });
       }
     }
   }
@@ -375,6 +415,7 @@ const AI = (() => {
 
         // Zombie attacks plant
         target.hp -= zombie.def.atk;
+        window.SFX?.play('zombieBite');
         floatDmgAt(r, nc, zombie.def.atk, '#ff6b78');
 
         if (target.hp <= 0) {
@@ -388,11 +429,18 @@ const AI = (() => {
 
   // ── ZOMBIE MARCH TICK ─────────────────────────────────────────
   function zombieMarchTick() {
-    // Process right to left to avoid conflicts
+    // Process left to right so front zombies free space and never stack/overwrite zombies behind!
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const zombie = state.board[r][c];
         if (!zombie || zombie.type !== 'zombie') continue;
+
+        // Snow Pea chill slows zombie march every other tick
+        if (zombie.slowTicks && zombie.slowTicks > 0) {
+          zombie.slowTicks--;
+          if (zombie.slowTicks === 0) zombie.slowed = false;
+          if (ai.tickCount % 2 === 1) continue;
+        }
 
         const nc = c - 1;
 
@@ -405,8 +453,8 @@ const AI = (() => {
           continue;
         }
 
-        // Blocked by plant — don't move (zombie attacks instead)
-        if (state.board[r][nc] && state.board[r][nc].type === 'plant') continue;
+        // Blocked by plant OR another zombie ahead — don't overwrite!
+        if (state.board[r][nc]) continue;
 
         // Move zombie left
         state.board[r][nc] = zombie;
@@ -417,6 +465,7 @@ const AI = (() => {
 
   // ── BASE DAMAGE ───────────────────────────────────────────────
   function damageBase(dmg) {
+    window.SFX?.play('baseHit');
     ai.baseHp = Math.max(0, ai.baseHp - dmg);
     updateBaseHpBar();
     gToast('te', `🏰 Base took ${dmg} damage! HP: ${ai.baseHp}/${ai.maxBaseHp}`);
@@ -444,7 +493,7 @@ const AI = (() => {
     ai.zombiesLeftInWave = count;
   }
 
-  function spawnNextZombie() {
+  function spawnNextZombie(alertImmediately = true) {
     if (ai.spawnQueue.length === 0) return;
 
     const zKey   = ai.spawnQueue.shift();
@@ -465,6 +514,7 @@ const AI = (() => {
         const unit = { type: 'zombie', def: scaledDef, hp: scaledDef.hp, maxHp: scaledDef.hp, id: ++state.unitIdCounter };
         state.board[r][c] = unit;
         renderCell(r, c);
+        if (alertImmediately) setTimeout(() => { if (!ai.gameOver) alertLaneDefenders(r); }, 150);
         return;
       }
     }
@@ -475,6 +525,7 @@ const AI = (() => {
           const unit = { type: 'zombie', def: scaledDef, hp: scaledDef.hp, maxHp: scaledDef.hp, id: ++state.unitIdCounter };
           state.board[r][c] = unit;
           renderCell(r, c);
+          if (alertImmediately) setTimeout(() => { if (!ai.gameOver) alertLaneDefenders(r); }, 150);
           return;
         }
       }
@@ -534,7 +585,7 @@ const AI = (() => {
   }
 
   // ── PROJECTILE VISUAL ─────────────────────────────────────────
-  function fireProjectileVisual(r, fromCol, toCol, proj) {
+  function fireProjectileVisual(r, fromCol, toCol, proj, durSec = 0.25) {
     if (!proj) return;
     const fromCell = getCell(r, fromCol);
     const toCell   = getCell(r, toCol);
@@ -551,10 +602,10 @@ const AI = (() => {
     el.style.top   = (fr.top  + fr.height / 2 - 10) + 'px';
     el.style.setProperty('--proj-dx',   dx + 'px');
     el.style.setProperty('--proj-dx50', (dx * 0.5) + 'px');
-    el.style.setProperty('--proj-arc',  '-14px');
-    el.style.setProperty('--proj-dur',  '0.25s');
+    el.style.setProperty('--proj-arc',  '-10px');
+    el.style.setProperty('--proj-dur',  durSec + 's');
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 300);
+    setTimeout(() => el.remove(), durSec * 1000 + 50);
   }
 
   // ── DAMAGE FLOATS ─────────────────────────────────────────────
@@ -611,6 +662,7 @@ const AI = (() => {
     el.style.setProperty('--fall-dist', fallDist + 'px');
     el.style.setProperty('--fall-dur',  dur + 's');
     el.addEventListener('click', () => {
+      window.SFX?.play('sun');
       state.sun += 25;
       updateCounters();
       el.remove();
@@ -748,6 +800,7 @@ const AI = (() => {
 
   // ── CHERRY BOMB (keep working in real-time) ───────────────────
   window.cherrySplash = function(r, c) {
+    window.SFX?.play('explode');
     floatDmgAt(r, c, '💥', '#fb8500');
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
@@ -776,17 +829,20 @@ const AI = (() => {
     if (!token || !userId) return; // not logged in — skip save
 
     try {
-      const res = await fetch('http://localhost/verdant-siege/backend/api/Auth.php?action=verify&token=' + token);
+      const res = await fetch('../backend/api/Auth.php?action=verify&token=' + encodeURIComponent(token));
       const verified = await res.json();
       if (!verified.success) return;
 
-      await fetch('http://localhost/verdant-siege/backend/api/save_match.php', {
+      await fetch('../backend/api/SaveMatch.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + token,
+        },
         body: JSON.stringify({
-          action: 'save_ai', 
+          action: 'save_ai',
           token,
-          result,                          // 'win' | 'lose'
+          result: result === 'win' ? 'win' : 'loss',
           difficulty: ai.difficulty,
           wave_reached: ai.wave,
           base_hp_left: ai.baseHp,

@@ -192,6 +192,7 @@ const Shop = (() => {
 
       st.busyKey = null;
       applyPayload(data);
+      window.SFX?.play('coins');
       notify('success', data.message || 'Item purchased!');
     } catch (err) {
       st.busyKey = null;
@@ -216,6 +217,7 @@ const Shop = (() => {
 
       st.busyKey = null;
       applyPayload(data);
+      window.SFX?.play('cardSelect');
       notify(equip ? 'success' : 'info', data.message || 'Updated locker');
     } catch (err) {
       st.busyKey = null;

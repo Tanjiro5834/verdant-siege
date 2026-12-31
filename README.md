@@ -1,121 +1,67 @@
-🌿 Verdant Siege
-A real-time Plants vs Zombies inspired strategy game.
+# 🌿 Verdant Siege 🧟
 
-🎮 Overview
-Competitive multiplayer strategy game where one player defends as Plants and the other attacks as Zombies.
+**Your lawn. Their brains. Pick a side.**
 
-Quick Features:
+A Plants vs Zombies inspired strategy game where the zombies can be a real person, and that person can be your friend. For now.
 
-⚡ Real-time multiplayer
+## 🎮 Ways to Play
 
-🏆 Ranked & Casual modes
+- ⚔️ **PvP Duel:** turn-based, Plants vs Zombies, 30 seconds per turn
+- 🤖 **Solo:** real-time defense against the computer
+- 🏆 **Casual or Ranked:** practice quietly or put your ELO on the line
 
-👥 Social features (friends, chat)
+## 🌻 Meet the Garden
 
-🤖 AI assistance for resource collection
+| Plant | Sun | Job |
+|---|---|---|
+| Sunflower | 50 | Pays the bills |
+| Wall-nut | 50 | Takes the hits |
+| Peashooter | 100 | Old reliable |
+| Chomper | 150 | Bites first, asks never |
+| Cherry Bomb | 150 | Solves crowds |
+| Snow Pea | 175 | Tells zombies to chill |
 
-📊 Match replay system
+Zombies spend **🧠 Brains** to send in the horde, from basic walkers to coneheads and bucketheads.
 
-🔒 Server-authoritative anti-cheat
+## 🏁 How to Win
 
-🛠️ Tech Stack
-Backend: PHP, MySQL, Redis, WebSocket
-Frontend: HTML, CSS, JavaScript (ES6+), Tailwind
-Infrastructure: Docker, Git, GitHub/GitHub Actions
+- **Plants:** survive and clear every wave
+- **Zombies:** break through and destroy the base
+- **Everyone:** don't go AFK. Miss 3 turns in a row and you forfeit.
 
-🚀 Quick Start
-Docker (Recommended)
-bash
-git clone https://github.com/yourusername/verdant-siege.git
+## ✨ Extras
+
+Friends, direct challenges, live-ish chat with emotes, and a garden shop for board themes and avatar frames.
+
+## 🛠️ Under the Soil
+
+PHP 8 · MySQL · JWT · JavaScript (ES6+) · Tailwind CSS · Server-Sent Events
+
+The server validates PvP moves, so editing your Sun in DevTools won't save you.
+
+## 🚀 Plant It Locally
+
+You need XAMPP (PHP 8+) and Composer.
+
+```bash
+cd /path/to/xampp/htdocs
+git clone https://github.com/Tanjiro5834/verdant-siege.git
 cd verdant-siege
-docker-compose up -d
-# Open http://localhost:3000
-Manual Setup
-Backend:
+composer install
+cp backend/.env.example backend/.env
+mysql -u root -p < config/db.sql
+```
 
-bash
-cd backend
-./mvnw spring-boot:run
-Frontend:
-
-bash
-cd frontend
-npm install
-npm start
-🎯 Core Gameplay
-Modes
-Ranked: Competitive ELO-based, no AI help
-
-Casual: Practice mode with AI assistance
-
-Resource System
-Plants: ☀️ Sun (passive + manual collection)
-
-Zombies: ⚡ Energy (passive generation)
-
-Win Conditions
-Plants: Survive all zombie waves
-
-Zombies: Reach the plant base
-
-Unit Counter System
-text
-Ranged beats Melee → Melee beats Tank → Tank beats Ranged
-Special units have unique counter interactions
-📡 API Endpoints
-Auth
-text
-POST /api/auth/register  - Create account
-POST /api/auth/login     - Login
-User
-text
-GET  /api/users/{id}     - Get profile
-PUT  /api/users/{id}     - Update profile
-GET  /api/users/{id}/stats - Get stats
-Matchmaking
-text
-POST /api/matchmaking/queue - Join queue
-GET  /api/matchmaking/status - Check status
-Social
-text
-GET  /api/friends        - Friends list
-POST /api/friends/request - Send request
-WebSocket
-text
-/ws/game         - Game connection
-/ws/game/chat    - Chat messages
-/ws/game/actions - Player actions
-🔒 Security
-JWT authentication
-
-BCrypt password hashing
-
-Rate limiting
-
-Server-authoritative game logic
-
-Anti-cheat detection system
-
-🤝 Contributing
-Fork the repo
-
-Create feature branch (git checkout -b feature/amazing)
-
-Commit changes (git commit -m 'Add amazing')
-
-Push (git push origin feature/amazing)
-
-Open Pull Request
-
-📄 License
-MIT License - see LICENSE file
-
-Made by Nathaniel Coronacion
-
-
-
-## Local setup (XAMPP)
-1. Copy backend/.env.example to backend/.env and set JWT_SECRET (php -r "echo bin2hex(random_bytes(32));").
-2. Fresh database: import config/db.sql. Existing database: run config/migrations/001_pvp_turn_economy.sql (MariaDB).
+1. Set your DB credentials and `JWT_SECRET` in `backend/.env`.
+2. Start Apache and MySQL.
 3. Open http://localhost/verdant-siege/frontend/login.html
 
+For leaderboard refreshes, set `event_scheduler=ON` in MySQL.
+
+## 📄 License
+
+MIT
+
+---
+
+Grown with 🌱 (and a few eaten brains) by **Nathaniel Coronacion**

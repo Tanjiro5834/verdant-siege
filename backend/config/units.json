@@ -1,14 +1,14 @@
 {
-  "peashooter": { "side": "plants",  "cost": 100, "hp": 3,  "atk": 1, "range": 9, "speed": 0 },
-  "sunflower":  { "side": "plants",  "cost": 50,  "hp": 2,  "atk": 0, "range": 0, "speed": 0, "sunGen": 25 },
-  "wallnut":    { "side": "plants",  "cost": 50,  "hp": 8,  "atk": 0, "range": 0, "speed": 0 },
-  "chomper":    { "side": "plants",  "cost": 150, "hp": 4,  "atk": 3, "range": 1, "speed": 0 },
-  "snowpea":    { "side": "plants",  "cost": 175, "hp": 3,  "atk": 1, "range": 9, "speed": 0, "slow": true },
-  "cherrybomb": { "side": "plants",  "cost": 150, "hp": 1,  "atk": 4, "range": 1, "speed": 0, "splash": true },
+  "peashooter": { "side": "plants",  "cost": 100, "hp": 3,  "atk": 1, "range": 9, "speed": 0, "cdSec": 8,  "pvpCd": 2, "cdTier": "moderate" },
+  "sunflower":  { "side": "plants",  "cost": 50,  "hp": 2,  "atk": 0, "range": 0, "speed": 0, "cdSec": 5,  "pvpCd": 1, "cdTier": "fast",     "sunGen": 25 },
+  "wallnut":    { "side": "plants",  "cost": 50,  "hp": 8,  "atk": 0, "range": 0, "speed": 0, "cdSec": 18, "pvpCd": 3, "cdTier": "slow" },
+  "chomper":    { "side": "plants",  "cost": 150, "hp": 4,  "atk": 3, "range": 1, "speed": 0, "cdSec": 16, "pvpCd": 3, "cdTier": "slow" },
+  "snowpea":    { "side": "plants",  "cost": 175, "hp": 3,  "atk": 1, "range": 9, "speed": 0, "cdSec": 10, "pvpCd": 2, "cdTier": "moderate", "slow": true },
+  "cherrybomb": { "side": "plants",  "cost": 150, "hp": 1,  "atk": 4, "range": 1, "speed": 0, "cdSec": 24, "pvpCd": 4, "cdTier": "slow",     "splash": true },
 
-  "basic":      { "side": "zombies", "cost": 1,   "hp": 5,  "atk": 1, "range": 1, "speed": 1 },
-  "cone":       { "side": "zombies", "cost": 2,   "hp": 9,  "atk": 1, "range": 1, "speed": 1 },
-  "bucket":     { "side": "zombies", "cost": 3,   "hp": 14, "atk": 2, "range": 1, "speed": 1 },
-  "flag":       { "side": "zombies", "cost": 1,   "hp": 4,  "atk": 1, "range": 1, "speed": 2 },
-  "imp":        { "side": "zombies", "cost": 1,   "hp": 3,  "atk": 1, "range": 1, "speed": 2 }
+  "basic":      { "side": "zombies", "cost": 1,   "hp": 5,  "atk": 1, "range": 1, "speed": 1, "cdSec": 4,  "pvpCd": 0, "cdTier": "fast" },
+  "cone":       { "side": "zombies", "cost": 2,   "hp": 9,  "atk": 1, "range": 1, "speed": 1, "cdSec": 8,  "pvpCd": 1, "cdTier": "moderate" },
+  "bucket":     { "side": "zombies", "cost": 3,   "hp": 14, "atk": 2, "range": 1, "speed": 1, "cdSec": 16, "pvpCd": 2, "cdTier": "slow" },
+  "flag":       { "side": "zombies", "cost": 1,   "hp": 4,  "atk": 1, "range": 1, "speed": 2, "cdSec": 10, "pvpCd": 2, "cdTier": "moderate" },
+  "imp":        { "side": "zombies", "cost": 1,   "hp": 3,  "atk": 1, "range": 1, "speed": 2, "cdSec": 5,  "pvpCd": 0, "cdTier": "fast" }
 }

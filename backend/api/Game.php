@@ -166,6 +166,15 @@ function actionPlaceUnit(array $body, array $player, PDO $db): void
     if ($side === 'plants'  && $col > PLANT_MAX_COL)  fail($db, 400, 'Plants go in columns 0–3');
     if ($side === 'zombies' && $col < ZOMBIE_MIN_COL) fail($db, 400, 'Zombies go in columns 5–8');
 
+    // Enforce tactical per-unit seed recharge cooldown
+    $turnNo    = (int)$game['turn_number'];
+    $cooldowns = getUnitCooldowns((int)$game['id'], $side, $turnNo, $db);
+    if (!empty($cooldowns[$unitKey])) {
+        $left = (int)$cooldowns[$unitKey]['turns_left'];
+        $word = $left === 1 ? 'turn' : 'turns';
+        fail($db, 400, ucfirst($unitKey) . " is recharging ({$left} {$word} left)");
+    }
+
     $cost = (int)$stats['cost'];
     if ($side === 'plants') {
         if ((int)$game['plant_sun'] < $cost) fail($db, 400, 'Not enough sun');
@@ -1202,7 +1211,51 @@ function buildResultSummary(array $g, int $gameId, int $userId, string $side, ?a
     ];
 }
 
-/** Snapshot for ONE player: only their own resource is included (fog of war). */
+/**
+ * Computes active turn-based recharge cooldowns for one player's seed packets.
+ * Each of a side's own turns is 2 `turn_number` steps apart (`T1 -> T3 -> T5` for Plants).
+ * `pvpCd = 1` means usable once per turn (ready on your very next turn);
+ * `pvpCd = 2` means 1 full own-turn wait; `pvpCd = 3` means 2 own-turns wait, etc.
+ */
+function getUnitCooldowns(int $gameId, string $side, int $currentTurn, PDO $db): array
+{
+    $stmt = $db->prepare("
+        SELECT turn_number, payload
+        FROM game_actions
+        WHERE game_id = ? AND actor_side = ? AND action_type = 'place_unit'
+        ORDER BY id DESC
+    ");
+    $stmt->execute([$gameId, $side]);
+
+    $lastPlaced = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $p   = $row['payload'] ? json_decode((string)$row['payload'], true) : null;
+        $key = $p['unit_key'] ?? '';
+        if ($key !== '' && !isset($lastPlaced[$key])) {
+            $lastPlaced[$key] = (int)$row['turn_number'];
+        }
+    }
+
+    $active = [];
+    foreach ($lastPlaced as $key => $placedTurn) {
+        $stats = UnitCatalog::get($key);
+        $pvpCd = (int)($stats['pvpCd'] ?? 0);
+        if ($pvpCd <= 0) continue;
+
+        $readyTurn = $placedTurn + ($pvpCd * 2);
+        if ($currentTurn < $readyTurn) {
+            $turnsLeft = (int)ceil(($readyTurn - $currentTurn) / 2.0);
+            $active[$key] = [
+                'turns_left'  => $turnsLeft,
+                'total_turns' => $pvpCd,
+                'ready_turn'  => $readyTurn,
+            ];
+        }
+    }
+    return $active;
+}
+
+/** Snapshot for ONE player: only their own resource & seed cooldowns are included (fog of war). */
 function buildStatePayload(int $gameId, string $matchId, string $side, int $userId, PDO $db): array
 {
     $g         = fetchGameById($gameId, $db) ?? [];
@@ -1233,6 +1286,7 @@ function buildStatePayload(int $gameId, string $matchId, string $side, int $user
         'base_hp'        => (int)($g['base_hp'] ?? 30),
         'sun'            => $side === 'plants'  ? (int)($g['plant_sun'] ?? 0)    : null,
         'brain'          => $side === 'zombies' ? (int)($g['zombie_brain'] ?? 0) : null,
+        'cooldowns'      => getUnitCooldowns($gameId, $side, (int)($g['turn_number'] ?? 1), $db),
         'my_cosmetics'   => $myEq,
         'plant_player'   => [
             'user_id'     => $plantId,

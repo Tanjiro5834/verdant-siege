@@ -9,59 +9,107 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Londrina+Solid:wght@400;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-  <link rel="stylesheet" href="./assets/css/board.css?v=20261231b">
+  <link rel="stylesheet" href="./assets/css/board.css?v=20261231d">
 </head>
 <body>
 
-<!-- ══════ HUD ══════ -->
+<!-- ══════ TOP PVZ SEED-BANK HUD ══════ -->
 <div id="hud">
-  <!-- Base HP (left) -->
-  <div class="base-hp-wrap">
-    <span style="font-size:1.2rem">🏰</span>
-    <div>
-      <p class="fn" style="font-size:0.58rem; font-weight:800; color:var(--t-muted); letter-spacing:1px; text-transform:uppercase">Base</p>
-      <div class="base-hp-track">
-        <div class="base-hp-fill" id="base-hp-fill" style="width:100%"></div>
+
+  <!-- LEFT: Classic PvZ Seed Bank (Resource Box + Unit Picker Cards + Shovel) -->
+  <div id="seed-bank">
+    <!-- Plant Sun Box (PvZ vertical sun counter) -->
+    <div class="seed-res-box chip-sun" id="hud-sun-chip" title="Available Sun">
+      <span class="res-icon">🌞</span>
+      <span class="res-val" id="sun-count">150</span>
+    </div>
+
+    <!-- Zombie Brain Box (shown for Zombie side in PvP) -->
+    <div class="seed-res-box chip-brain" id="hud-brain-chip" style="display:none" title="Available Brains">
+      <span class="res-icon">💀</span>
+      <span class="res-val" id="brain-count">5</span>
+    </div>
+
+    <!-- Zombie Wave Deploy Quota (shown for Zombie side in PvP) -->
+    <div class="hud-chip chip-quota" id="hud-quota-chip" style="display:none" title="Wave Zombie Deploy Allowance">
+      🧟 <span id="quota-count">3/3</span>
+    </div>
+
+    <!-- Plant Seed Packets -->
+    <div id="plant-cards"></div>
+
+    <!-- Zombie Seed Packets (PvP Zombie side) -->
+    <div id="zombie-cards" style="display:none"></div>
+
+    <!-- PvZ Shovel Slot (attached to right edge of Plant Seed Bank) -->
+    <button type="button" class="shovel-slot-btn" id="shovel-btn" title="Shovel a plant for 50% sun refund (or right-click)">
+      <span style="font-size:1.25rem;line-height:1">🪏</span>
+      <span class="shovel-lbl">DIG</span>
+    </button>
+  </div>
+
+  <!-- CENTER: Battle Status (Base HP, Wave, Turn Timer, PvP Players) -->
+  <div id="hud-status-stack">
+    <div class="hud-status-top">
+      <!-- Base HP -->
+      <div class="base-hp-wrap" title="Garden Base Health">
+        <span style="font-size:1.05rem">🏰</span>
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span class="fn" style="font-size:0.56rem;font-weight:800;color:var(--t-muted);letter-spacing:0.8px;text-transform:uppercase">Base</span>
+            <span class="fn" style="font-size:0.62rem;font-weight:800;color:var(--t-light)"><span id="base-hp-val">30</span>/30</span>
+          </div>
+          <div class="base-hp-track">
+            <div class="base-hp-fill" id="base-hp-fill" style="width:100%"></div>
+          </div>
+        </div>
       </div>
-      <p class="fn" style="font-size:0.6rem; font-weight:800; color:var(--t-muted); margin-top:1px">
-        <span id="base-hp-val">30</span> / 30
-      </p>
+
+      <!-- Wave counter -->
+      <div class="hud-chip chip-wave">🌊 Wave <span id="wave-num">1</span>/<span id="wave-max">5</span></div>
+
+      <!-- PvP players badge (shown in online PvP) -->
+      <div id="pvp-players-bar" style="display:none">
+        <span class="pvp-side-pill pvp-plant-pill" id="pvp-plant-tag">🌿 Plants</span>
+        <span class="pvp-vs">VS</span>
+        <span class="pvp-side-pill pvp-zombie-pill" id="pvp-zombie-tag">🧟 Zombies</span>
+      </div>
+    </div>
+
+    <!-- Turn / Real-Time Indicator & Timer -->
+    <div id="timer-wrap">
+      <div id="turn-label" style="color:var(--g-light)">🌿 YOUR TURN</div>
+      <div id="timer-track">
+        <div id="timer-fill"></div>
+      </div>
+      <div id="timer-num" style="color:var(--yellow)">30</div>
     </div>
   </div>
 
-  <!-- Sun counter -->
-  <div class="hud-chip chip-sun" id="hud-sun-chip">🌞 <span id="sun-count">50</span></div>
-
-  <!-- Zombie wave quota counter (PvP zombie side) -->
-  <div class="hud-chip chip-quota" id="hud-quota-chip" style="display:none">🧟 <span id="quota-count">0 / 3</span></div>
-
-  <!-- Turn timer (center) -->
-  <div id="timer-wrap">
-    <div id="turn-label" style="color:var(--g-light)">🌿 YOUR TURN</div>
-    <div id="timer-track">
-      <div id="timer-fill"></div>
+  <!-- RIGHT: Battle Controls (End Turn, Surrender, PvP Chat, Sound Mute) -->
+  <div id="hud-controls">
+    <div class="hud-turn-btns">
+      <button class="tray-btn btn-end-turn" id="end-turn-btn" onclick="endTurn()">⚡ END TURN</button>
+      <button class="tray-btn btn-surrender" onclick="confirmSurrender()">🏳 SURRENDER</button>
     </div>
-    <div id="timer-num" style="color:var(--yellow)">30</div>
+
+    <div class="hud-util-btns">
+      <!-- PvP Chat Toggle Button (shown in online PvP) -->
+      <div id="pvp-chat-dock" style="display:none">
+        <button type="button" id="pvp-chat-toggle" onclick="Game.toggleChat()" title="Toggle Match Chat (Enter)">
+          <span>💬</span>
+          <span id="pvp-chat-unread" style="display:none">0</span>
+        </button>
+      </div>
+
+      <!-- Quick Sound Mute Toggle -->
+      <button type="button" class="hud-sound-btn" id="hud-sound-btn" data-sfx-mute-btn onclick="SFX.toggleMute()" title="Toggle Sound">🔊</button>
+    </div>
   </div>
 
-  <!-- PvP players badge (shown in online PvP) -->
-  <div id="pvp-players-bar" style="display:none">
-    <span class="pvp-side-pill pvp-plant-pill" id="pvp-plant-tag">🌿 Plants</span>
-    <span class="pvp-vs">VS</span>
-    <span class="pvp-side-pill pvp-zombie-pill" id="pvp-zombie-tag">🧟 Zombies</span>
-  </div>
-
-  <!-- Brain counter -->
-  <div class="hud-chip chip-brain" id="hud-brain-chip">💀 <span id="brain-count">3</span></div>
-
-  <!-- Wave counter (right) -->
-  <div class="hud-chip chip-wave">🌊 Wave <span id="wave-num">1</span> / <span id="wave-max">5</span></div>
-
-  <!-- Quick Sound Mute Toggle -->
-  <button type="button" class="hud-sound-btn" id="hud-sound-btn" data-sfx-mute-btn onclick="SFX.toggleMute()" title="Toggle Sound">🔊</button>
 </div>
 
-<!-- ══════ GAME WRAP ══════ -->
+<!-- ══════ GAME WRAP (FULL-SCREEN LAWN BELOW TOP SEED BANK) ══════ -->
 <div id="game-wrap">
 
   <!-- Board area (Full-Width PvZ Lawn Stage) -->
@@ -90,28 +138,6 @@
     </div>
   </div>
 
-  <!-- Card Tray -->
-  <div id="card-tray">
-    <!-- Plant cards (left) -->
-    <div style="display:flex; gap:7px; flex-wrap:wrap; justify-content:center" id="plant-cards"></div>
-
-    <div class="tray-sep" id="tray-sep-left"></div>
-
-    <!-- Action buttons -->
-    <div style="display:flex; flex-direction:column; gap:6px;" id="tray-actions">
-      <div style="display:flex; gap:6px;">
-        <button class="tray-btn btn-shovel" id="shovel-btn" style="display:none" title="Remove a plant for 50% sun refund (or right-click)">🪏 SHOVEL</button>
-        <button class="tray-btn btn-end-turn" id="end-turn-btn" onclick="endTurn()">⚡ END TURN</button>
-      </div>
-      <button class="tray-btn btn-surrender" onclick="confirmSurrender()">🏳 SURRENDER</button>
-    </div>
-
-    <div class="tray-sep" id="tray-sep-right"></div>
-
-    <!-- Zombie cards (right) -->
-    <div style="display:flex; gap:7px; flex-wrap:wrap; justify-content:center" id="zombie-cards"></div>
-  </div>
-
 </div>
 
 <!-- TURN BANNER -->
@@ -126,35 +152,28 @@
 <!-- PVP EMOTE / CHAT SPEECH BUBBLES -->
 <div id="pvp-emote-layer"></div>
 
-<!-- PVP IN-GAME CHAT DOCK (shown in online PvP) -->
-<div id="pvp-chat-dock" style="display:none">
-  <div id="pvp-chat-panel">
-    <div class="pvp-chat-head">
-      <span>💬 MATCH CHAT</span>
-      <button type="button" class="pvp-chat-close" onclick="Game.toggleChat(false)" aria-label="Close chat">✕</button>
-    </div>
-    <div class="pvp-emote-bar" id="pvp-emote-bar">
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🌻 GL HF!')">🌻 GL HF!</button>
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🌱 Nice play!')">🌱 Nice!</button>
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🧟 Brains!')">🧟 Brains!</button>
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('❄️ Chill!')">❄️ Chill!</button>
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🍒 BOOM!')">🍒 BOOM!</button>
-      <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🏳 GG WP!')">🏳 GG WP!</button>
-    </div>
-    <div class="pvp-chat-list" id="pvp-chat-list">
-      <p class="pvp-chat-empty" id="pvp-chat-empty">Send a quick emote or message! ⚔️</p>
-    </div>
-    <div class="pvp-chat-form">
-      <input type="text" id="pvp-chat-input" placeholder="Message opponent…" maxlength="120"
-             onkeydown="if(event.key==='Enter'){event.stopPropagation();Game.sendChat();}else if(event.key==='Escape'){Game.toggleChat(false);}" />
-      <button type="button" id="pvp-chat-send" onclick="Game.sendChat()"><i class="fa fa-paper-plane"></i></button>
-    </div>
+<!-- PVP IN-GAME CHAT DROPDOWN PANEL -->
+<div id="pvp-chat-panel">
+  <div class="pvp-chat-head">
+    <span>💬 MATCH CHAT</span>
+    <button type="button" class="pvp-chat-close" onclick="Game.toggleChat(false)" aria-label="Close chat">✕</button>
   </div>
-
-  <button type="button" id="pvp-chat-toggle" onclick="Game.toggleChat()" title="Toggle Match Chat (Enter)">
-    <span>💬 CHAT</span>
-    <span id="pvp-chat-unread" style="display:none">0</span>
-  </button>
+  <div class="pvp-emote-bar" id="pvp-emote-bar">
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🌻 GL HF!')">🌻 GL HF!</button>
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🌱 Nice play!')">🌱 Nice!</button>
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🧟 Brains!')">🧟 Brains!</button>
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('❄️ Chill!')">❄️ Chill!</button>
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🍒 BOOM!')">🍒 BOOM!</button>
+    <button type="button" class="pvp-emote-btn" onclick="Game.sendEmote('🏳 GG WP!')">🏳 GG WP!</button>
+  </div>
+  <div class="pvp-chat-list" id="pvp-chat-list">
+    <p class="pvp-chat-empty" id="pvp-chat-empty">Send a quick emote or message! ⚔️</p>
+  </div>
+  <div class="pvp-chat-form">
+    <input type="text" id="pvp-chat-input" placeholder="Message opponent…" maxlength="120"
+           onkeydown="if(event.key==='Enter'){event.stopPropagation();Game.sendChat();}else if(event.key==='Escape'){Game.toggleChat(false);}" />
+    <button type="button" id="pvp-chat-send" onclick="Game.sendChat()"><i class="fa fa-paper-plane"></i></button>
+  </div>
 </div>
 
 <!-- GAME OVER OVERLAY -->
@@ -171,9 +190,9 @@
   </div>
 </div>
 
-<script src="./js/sfx.js?v=20261231b"></script>
-<script src="./js/board.js?v=20261231b"></script>
-<script src="./js/ai.js?v=20261231b"></script>
-<script src="./js/game.js?v=20261231b"></script>
+<script src="./js/sfx.js?v=20261231d"></script>
+<script src="./js/board.js?v=20261231d"></script>
+<script src="./js/ai.js?v=20261231d"></script>
+<script src="./js/game.js?v=20261231d"></script>
 </body>
 </html>

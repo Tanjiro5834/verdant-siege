@@ -6,23 +6,23 @@ const TURN_TIME = 30;       // seconds per turn
 const SUN_DROP_INTERVAL = 6000;
 const ZOMBIE_MOVE_DELAY = 500;
 
-// Plant definitions
+// Plant definitions (supports optional `sprite` or `sprites: { idle, attack, hurt }` image paths!)
 const PLANTS = {
-  peashooter: { id:'peashooter', name:'Pea Shooter', emoji:'🌱', cost:100, hp:3, atk:1, range:9, anim:'plant-anim', proj:'🟢', color:'#52b788' },
-  sunflower:  { id:'sunflower',  name:'Sunflower',   emoji:'🌻', cost:50,  hp:2, atk:0, range:0, anim:'sun-anim',   proj:null,  color:'#ffd166', sunGen:25  },
-  wallnut:    { id:'wallnut',    name:'Wall-nut',     emoji:'🪨', cost:50,  hp:8, atk:0, range:0, anim:'plant-anim', proj:null,  color:'#adb5bd' },
-  chomper:    { id:'chomper',    name:'Chomper',      emoji:'🌿', cost:150, hp:4, atk:3, range:1, anim:'plant-anim', proj:'💚',  color:'#52b788' },
-  snowpea:    { id:'snowpea',    name:'Snow Pea',     emoji:'❄️', cost:175, hp:3, atk:1, range:9, anim:'plant-anim', proj:'💠',  color:'#90e0ef', slow:true },
-  cherrybomb: { id:'cherrybomb',name:'Cherry Bomb',  emoji:'🍒', cost:150, hp:1, atk:4, range:1, anim:'plant-anim', proj:'💥',  color:'#e63946', splash:true, oneshot:true },
+  peashooter: { id:'peashooter', name:'Pea Shooter', emoji:'🌱', cost:100, hp:3, atk:1, range:9, cdSec:8,  pvpCd:2, cdTier:'moderate', anim:'plant-anim', proj:'🟢', color:'#52b788', sprites:null },
+  sunflower:  { id:'sunflower',  name:'Sunflower',   emoji:'🌻', cost:50,  hp:2, atk:0, range:0, cdSec:5,  pvpCd:1, cdTier:'fast',     anim:'sun-anim',   proj:null,  color:'#ffd166', sunGen:25, sprites:null },
+  wallnut:    { id:'wallnut',    name:'Wall-nut',    emoji:'🪨', cost:50,  hp:8, atk:0, range:0, cdSec:18, pvpCd:3, cdTier:'slow',     anim:'plant-anim', proj:null,  color:'#adb5bd', sprites:null },
+  chomper:    { id:'chomper',    name:'Chomper',     emoji:'🌿', cost:150, hp:4, atk:3, range:1, cdSec:16, pvpCd:3, cdTier:'slow',     anim:'plant-anim', proj:'💚',  color:'#52b788', sprites:null },
+  snowpea:    { id:'snowpea',    name:'Snow Pea',    emoji:'❄️', cost:175, hp:3, atk:1, range:9, cdSec:10, pvpCd:2, cdTier:'moderate', anim:'plant-anim', proj:'💠',  color:'#90e0ef', slow:true, sprites:null },
+  cherrybomb: { id:'cherrybomb', name:'Cherry Bomb', emoji:'🍒', cost:150, hp:1, atk:4, range:1, cdSec:24, pvpCd:4, cdTier:'slow',     anim:'plant-anim', proj:'💥',  color:'#e63946', splash:true, oneshot:true, sprites:null },
 };
 
 // Zombie definitions
 const ZOMBIES = {
-  basic:   { id:'basic',   name:'Basic Zombie', emoji:'🧟', cost:1, hp:5, atk:1, speed:1, anim:'zombie-anim', proj:null },
-  cone:    { id:'cone',    name:'Cone Zombie',  emoji:'🎃', cost:2, hp:9, atk:1, speed:1, anim:'zombie-anim', proj:null },
-  bucket:  { id:'bucket',  name:'Bucket Head',  emoji:'🪣', cost:3, hp:14,atk:2, speed:1, anim:'zombie-anim', proj:null },
-  flag:    { id:'flag',    name:'Flag Zombie',  emoji:'🚩', cost:1, hp:4, atk:1, speed:2, anim:'zombie-anim', proj:null },
-  imp:     { id:'imp',     name:'Imp',          emoji:'👿', cost:1, hp:3, atk:1, speed:2, anim:'zombie-anim', proj:null },
+  basic:   { id:'basic',  name:'Basic Zombie', emoji:'🧟', cost:1, hp:5,  atk:1, speed:1, cdSec:4,  pvpCd:0, cdTier:'fast',     anim:'zombie-anim', proj:null, sprites:null },
+  cone:    { id:'cone',   name:'Cone Zombie',  emoji:'🎃', cost:2, hp:9,  atk:1, speed:1, cdSec:8,  pvpCd:1, cdTier:'moderate', anim:'zombie-anim', proj:null, sprites:null },
+  bucket:  { id:'bucket', name:'Bucket Head',  emoji:'🪣', cost:3, hp:14, atk:2, speed:1, cdSec:16, pvpCd:2, cdTier:'slow',     anim:'zombie-anim', proj:null, sprites:null },
+  flag:    { id:'flag',   name:'Flag Zombie',  emoji:'🚩', cost:1, hp:4,  atk:1, speed:2, cdSec:10, pvpCd:2, cdTier:'moderate', anim:'zombie-anim', proj:null, sprites:null },
+  imp:     { id:'imp',    name:'Imp',          emoji:'👿', cost:1, hp:3,  atk:1, speed:2, cdSec:5,  pvpCd:0, cdTier:'fast',     anim:'zombie-anim', proj:null, sprites:null },
 };
 
 // ═══════════════════════════════════════════════════════
@@ -40,6 +40,7 @@ function initState() {
     timerInterval: null,
     sunDropInterval: null,
     selectedCard: null,      // { side, id }
+    cooldowns: {},           // { [unitId]: { left, total } } for turn-based offline mode
     // board[row][col] = { type:'plant'|'zombie', def, hp, maxHp, id } | null
     board: Array.from({length:ROWS}, () => Array(COLS).fill(null)),
     unitIdCounter: 0,
@@ -114,6 +115,14 @@ function buildGrid() {
 // ═══════════════════════════════════════════════════════
 // CARD TRAYS
 // ═══════════════════════════════════════════════════════
+function cardGraphicHTML(def) {
+  const src = def.sprites?.idle || def.sprite || null;
+  if (src) {
+    return `<img class="card-sprite" src="${src}" alt="${def.name}" />`;
+  }
+  return `<span class="card-emoji">${def.emoji}</span>`;
+}
+
 function buildCards() {
   const pc = document.getElementById('plant-cards');
   const zc = document.getElementById('zombie-cards');
@@ -121,13 +130,17 @@ function buildCards() {
 
   Object.values(PLANTS).forEach(p => {
     const el = document.createElement('div');
-    el.className = 'plant-card';
+    el.className = `plant-card tier-${p.cdTier || 'moderate'}`;
     el.id = `pcard-${p.id}`;
+    el.title = `${p.name} · ${p.cost}☀️ · Recharge: ${p.cdTier || 'moderate'} (${p.cdSec}s)`;
     el.innerHTML = `
       <span class="card-cost">🌞${p.cost}</span>
-      <span class="card-emoji">${p.emoji}</span>
+      ${cardGraphicHTML(p)}
       <span class="card-name">${p.name}</span>
-      <div class="card-cd">—</div>
+      <div class="card-cd">
+        <div class="card-cd-curtain"></div>
+        <span class="card-cd-num"></span>
+      </div>
     `;
     el.addEventListener('click', () => selectCard('plant', p.id));
     pc.appendChild(el);
@@ -135,13 +148,17 @@ function buildCards() {
 
   Object.values(ZOMBIES).forEach(z => {
     const el = document.createElement('div');
-    el.className = 'zombie-card';
+    el.className = `zombie-card tier-${z.cdTier || 'moderate'}`;
     el.id = `zcard-${z.id}`;
+    el.title = `${z.name} · ${z.cost}💀 · Recharge: ${z.cdTier || 'moderate'}`;
     el.innerHTML = `
       <span class="card-cost" style="color:#c77dff">💀${z.cost}</span>
-      <span class="card-emoji">${z.emoji}</span>
-      <span class="card-name fn" style="font-size:0.58rem;font-weight:800;color:var(--t-light);text-align:center">${z.name}</span>
-      <div class="card-cd">—</div>
+      ${cardGraphicHTML(z)}
+      <span class="card-name fn" style="font-size:0.56rem;font-weight:800;color:var(--t-light);text-align:center">${z.name}</span>
+      <div class="card-cd">
+        <div class="card-cd-curtain"></div>
+        <span class="card-cd-num"></span>
+      </div>
     `;
     el.addEventListener('click', () => selectCard('zombie', z.id));
     zc.appendChild(el);
@@ -150,22 +167,56 @@ function buildCards() {
   updateCardStates();
 }
 
+/**
+ * Shared PvZ Top-Down Seed Packet Recharge Painter.
+ * Used by Real-Time VS AI (ai.js), Server-Authoritative PvP (game.js), and Offline Turn mode.
+ */
+function paintCardCooldown(cardElId, { active = false, pct = 0, label = '', justReady = false } = {}) {
+  const el = document.getElementById(cardElId);
+  if (!el) return;
+  const curtain = el.querySelector('.card-cd-curtain');
+  const num     = el.querySelector('.card-cd-num');
+
+  el.classList.toggle('on-cooldown', active);
+  if (curtain) curtain.style.height = active ? `${Math.max(4, Math.min(100, pct))}%` : '0%';
+  if (num)     num.textContent      = active ? label : '';
+
+  if (justReady) {
+    el.classList.remove('card-ready-pop');
+    void el.offsetWidth;
+    el.classList.add('card-ready-pop');
+    setTimeout(() => el.classList.remove('card-ready-pop'), 650);
+  }
+}
+
 function updateCardStates() {
   Object.values(PLANTS).forEach(p => {
     const el = document.getElementById(`pcard-${p.id}`);
     if (!el) return;
+    const cd = state.cooldowns?.[p.id];
+    const onCd = Boolean(cd && cd.left > 0);
     const canAfford = state.sun >= p.cost;
     const isMyTurn = state.turn === 'plant';
-    const disabled = !canAfford || !isMyTurn;
-    el.classList.toggle('card-disabled', disabled);
+    paintCardCooldown(`pcard-${p.id}`, {
+      active: onCd,
+      pct: onCd ? (cd.left / Math.max(1, cd.total)) * 100 : 0,
+      label: onCd ? `${cd.left}T` : '',
+    });
+    el.classList.toggle('card-disabled', onCd || !canAfford || !isMyTurn);
   });
   Object.values(ZOMBIES).forEach(z => {
     const el = document.getElementById(`zcard-${z.id}`);
     if (!el) return;
+    const cd = state.cooldowns?.[z.id];
+    const onCd = Boolean(cd && cd.left > 0);
     const canAfford = state.brain >= z.cost;
     const isMyTurn = state.turn === 'zombie';
-    const disabled = !canAfford || !isMyTurn;
-    el.classList.toggle('card-disabled', disabled);
+    paintCardCooldown(`zcard-${z.id}`, {
+      active: onCd,
+      pct: onCd ? (cd.left / Math.max(1, cd.total)) * 100 : 0,
+      label: onCd ? `${cd.left}T` : '',
+    });
+    el.classList.toggle('card-disabled', onCd || !canAfford || !isMyTurn);
   });
 }
 
@@ -180,6 +231,13 @@ function selectCard(side, id) {
   // Turn check
   if (side === 'plant' && state.turn !== 'plant') { gToast('ti', '🌿 It\'s the zombie player\'s turn!'); return; }
   if (side === 'zombie' && state.turn !== 'zombie') { gToast('ti', '🧟 It\'s the plant player\'s turn!'); return; }
+  // Cooldown check
+  const cd = state.cooldowns?.[id];
+  if (cd && cd.left > 0) {
+    window.SFX?.play('invalid');
+    gToast('ti', `⏳ Recharging (${cd.left} turn${cd.left === 1 ? '' : 's'} left)!`);
+    return;
+  }
   // Cost check
   const def = side === 'plant' ? PLANTS[id] : ZOMBIES[id];
   const resource = side === 'plant' ? state.sun : state.brain;
@@ -201,7 +259,9 @@ function selectCard(side, id) {
 function clearCardHighlight() {
   document.querySelectorAll('.plant-card.active-card, .zombie-card.active-card')
     .forEach(el => el.classList.remove('active-card'));
-  document.querySelectorAll('.cell.selected-card').forEach(el => el.classList.remove('selected-card'));
+  document.querySelectorAll('.cell.selected-card, .cell.shovel-target')
+    .forEach(el => el.classList.remove('selected-card', 'shovel-target'));
+  document.getElementById('shovel-btn')?.classList.remove('active-shovel');
 }
 
 function highlightValidCells(side) {
@@ -243,6 +303,9 @@ function onCellClick(r, c) {
   // Place unit
   placeUnit(r, c, side, def);
   window.SFX?.play(side === 'plant' ? 'placePlant' : 'placeZombie');
+  if ((def.pvpCd ?? 0) > 0) {
+    state.cooldowns[def.id] = { left: def.pvpCd, total: def.pvpCd };
+  }
 
   // Deduct resource
   if (side === 'plant') state.sun -= def.cost;
@@ -322,10 +385,23 @@ function renderCell(r, c) {
   const hpClass = hpPct > 0.6 ? 'hp-high' : hpPct > 0.3 ? 'hp-med' : 'hp-low';
 
   const unitEl = document.createElement('div');
-  unitEl.className = `unit ${unit.def.anim}${unit.slowed ? ' unit-slowed' : ''}`;
-  unitEl.textContent = unit.def.emoji;
+  unitEl.className = `unit unit-${unit.type} ${unit.def.anim}${unit.slowed ? ' unit-slowed' : ''}`;
+  unitEl.dataset.unitId = unit.def.id;
+  unitEl.dataset.state  = 'idle';
+
+  const idleSprite = unit.def.sprites?.idle || unit.def.sprite || null;
+  if (idleSprite) {
+    const img = document.createElement('img');
+    img.className = 'unit-sprite';
+    img.src       = idleSprite;
+    img.alt       = unit.def.name;
+    unitEl.appendChild(img);
+  } else {
+    unitEl.textContent = unit.def.emoji;
+    if (unit.type === 'zombie') unitEl.style.transform = 'scaleX(-1)'; // face left
+  }
+
   unitEl.title = `${unit.def.name} HP: ${unit.hp}/${unit.maxHp}${unit.slowed ? ' (Slowed ❄️)' : ''}`;
-  if (unit.type === 'zombie') unitEl.style.transform = 'scaleX(-1)'; // face left
 
   if (unit.slowed) {
     const chill = document.createElement('span');
@@ -351,6 +427,37 @@ function renderBoard() {
       renderCell(r, c);
 }
 
+/**
+ * Triggers `.is-attacking` or `.is-hurt` animation state on a unit cell,
+ * automatically swapping custom sprites (`def.sprites.attack` / `def.sprites.hurt`) when present!
+ */
+function triggerUnitAnim(r, c, kind = 'attack', durationMs = 380) {
+  const cell   = getCell(r, c);
+  const unitEl = cell?.querySelector('.unit');
+  const unit   = state?.board?.[r]?.[c];
+  if (!unitEl || !unit) return;
+
+  const cls = kind === 'hurt' ? 'is-hurt' : 'is-attacking';
+  unitEl.classList.remove('is-attacking', 'is-hurt');
+  void unitEl.offsetWidth;
+  unitEl.classList.add(cls);
+  unitEl.dataset.state = kind;
+
+  const img       = unitEl.querySelector('.unit-sprite');
+  const stateSrc  = kind === 'hurt' ? unit.def.sprites?.hurt : unit.def.sprites?.attack;
+  const idleSrc   = unit.def.sprites?.idle || unit.def.sprite;
+  if (img && stateSrc) {
+    img.src = stateSrc;
+  }
+
+  clearTimeout(unitEl._animTimer);
+  unitEl._animTimer = setTimeout(() => {
+    unitEl.classList.remove(cls);
+    unitEl.dataset.state = 'idle';
+    if (img && idleSrc) img.src = idleSrc;
+  }, durationMs);
+}
+
 // ═══════════════════════════════════════════════════════
 // MOCK INITIAL STATE
 // ═══════════════════════════════════════════════════════
@@ -374,6 +481,15 @@ function placeMockUnits() {
 // TURN SYSTEM
 // ═══════════════════════════════════════════════════════
 function startTurn(side) {
+  // Tick down offline turn cooldowns for the side starting its turn
+  Object.keys(state.cooldowns || {}).forEach(k => {
+    const isPlantCard = Boolean(PLANTS[k]);
+    if ((side === 'plant' && isPlantCard) || (side === 'zombie' && !isPlantCard)) {
+      state.cooldowns[k].left--;
+      if (state.cooldowns[k].left <= 0) delete state.cooldowns[k];
+    }
+  });
+
   state.turn = side;
   state.timerLeft = TURN_TIME;
   clearInterval(state.timerInterval);
@@ -483,6 +599,7 @@ function runCombatPhase(cb) {
 // ═══════════════════════════════════════════════════════
 function fireProjectile(act, onHit) {
   window.SFX?.play(act.slow ? 'shootSnow' : 'shootPea');
+  triggerUnitAnim(act.attacker.r, act.attacker.c, 'attack');
   const proj = act.proj;
   if (!proj) { onHit(); return; }
 
@@ -519,6 +636,7 @@ function applyDamage(r, c, dmg, slow) {
   if (!unit) return;
   unit.hp -= dmg;
   window.SFX?.play('hit');
+  triggerUnitAnim(r, c, 'hurt');
 
   // Flash
   const cell = getCell(r, c);

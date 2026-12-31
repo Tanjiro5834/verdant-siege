@@ -53,20 +53,129 @@ body {
 }
 
 /* ══════════════════════════════════════════
-       TOP HUD
+       TOP PVZ SEED-BANK HUD
     ══════════════════════════════════════════ */
 #hud {
   position: relative;
   z-index: 20;
   display: flex;
   align-items: center;
-  padding: 6px 10px;
-  gap: 8px;
-  background: rgba(10, 20, 15, 0.72);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(82, 183, 136, 0.2);
-  height: 52px;
+  justify-content: space-between;
+  padding: 6px 12px;
+  gap: 12px;
+  background: rgba(10, 20, 15, 0.82);
+  backdrop-filter: blur(14px);
+  border-bottom: 2px solid rgba(82, 183, 136, 0.25);
+  height: 84px;
   flex-shrink: 0;
+}
+
+/* Classic PvZ Top-Left Seed Bank Tray (Sun/Brain Counter + Unit Cards + Shovel) */
+#seed-bank {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(64, 42, 24, 0.72), rgba(38, 25, 14, 0.82));
+  border: 2px solid rgba(255, 209, 102, 0.28);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.48),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+.seed-res-box {
+  min-width: 56px;
+  height: 64px;
+  padding: 4px 7px;
+  border-radius: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.seed-res-box .res-icon {
+  font-size: 1.35rem;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+}
+.seed-res-box .res-val {
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: 0.6px;
+  line-height: 1.05;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+#plant-cards,
+#zombie-cards {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Attached PvZ Shovel Slot */
+.shovel-slot-btn {
+  width: 46px;
+  height: 64px;
+  border-radius: 11px;
+  background: rgba(255, 209, 102, 0.12);
+  border: 1.5px solid rgba(255, 209, 102, 0.36);
+  color: var(--yellow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+.shovel-slot-btn:hover:not(:disabled) {
+  background: rgba(255, 209, 102, 0.24);
+  transform: translateY(-2px);
+}
+.shovel-slot-btn.active-shovel {
+  background: rgba(255, 209, 102, 0.34);
+  border-color: var(--yellow);
+  color: #fff;
+  box-shadow: 0 0 16px rgba(255, 209, 102, 0.5);
+}
+.shovel-slot-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.shovel-lbl {
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 0.68rem;
+  letter-spacing: 0.8px;
+  line-height: 1;
+}
+
+/* Center Status Stack (Base HP + Wave + PvP Players on top, Turn Timer below) */
+#hud-status-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.hud-status-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 /* Base HP bar */
@@ -74,14 +183,19 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   flex-shrink: 0;
 }
 .base-hp-track {
-  width: clamp(72px, 7.5vw, 108px);
-  height: 10px;
-  background: rgba(255, 255, 255, 0.12);
+  width: clamp(68px, 6.5vw, 96px);
+  height: 7px;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   overflow: hidden;
+  margin-top: 2px;
 }
 .base-hp-fill {
   height: 100%;
@@ -92,16 +206,15 @@ body {
 
 /* Turn timer */
 #timer-wrap {
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
+  min-width: 0;
 }
 #timer-track {
-  width: clamp(76px, 9.5vw, 138px);
-  height: 8px;
+  width: clamp(80px, 9.5vw, 140px);
+  height: 7px;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   overflow: hidden;
@@ -118,19 +231,38 @@ body {
 #turn-label {
   font-family: "Londrina Solid", cursive;
   font-weight: 900;
-  font-size: 0.96rem;
-  letter-spacing: 1.2px;
+  font-size: 0.92rem;
+  letter-spacing: 1.1px;
   white-space: nowrap;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
 }
 #timer-num {
   font-family: "Londrina Solid", cursive;
   font-weight: 900;
-  font-size: 1.25rem;
+  font-size: 1.12rem;
   letter-spacing: 0.8px;
-  min-width: 26px;
+  min-width: 24px;
   text-align: center;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* Right Battle Controls */
+#hud-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.hud-turn-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hud-util-btns {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
 }
 
 /* Wave / sun / brain */
@@ -138,10 +270,10 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
   font-family: "Baloo 2", sans-serif;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 800;
   white-space: nowrap;
   flex-shrink: 0;
@@ -234,12 +366,12 @@ body {
 }
 
 /* ══════════════════════════════════════════
-       MAIN LAYOUT
+       MAIN LAYOUT (FULL-SCREEN LAWN BELOW 84px SEED BANK)
     ══════════════════════════════════════════ */
 #game-wrap {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 52px);
+  height: calc(100vh - 84px);
   overflow: hidden;
 }
 #board-area {
@@ -251,7 +383,7 @@ body {
   justify-content: stretch;
   position: relative;
   overflow: hidden;
-  padding: 8px 12px 6px;
+  padding: 8px 12px 10px;
 }
 
 /* ══════════════════════════════════════════
@@ -268,7 +400,9 @@ body {
   gap: 6px;
   padding: 6px;
   border-radius: 18px;
-  background: rgba(10, 26, 16, 0.45);
+  background: var(--stage-bg-image, none), rgba(10, 26, 16, 0.45);
+  background-size: cover;
+  background-position: center;
   border: 2px solid rgba(82, 183, 136, 0.24);
   box-shadow:
     0 12px 36px rgba(0, 0, 0, 0.45),
@@ -409,8 +543,44 @@ body {
   transition: transform 0.15s;
   line-height: 1;
 }
-.unit:hover {
-  transform: scale(1.08);
+.unit-sprite,
+.card-sprite {
+  width: 76%;
+  height: 76%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
+}
+.card-sprite {
+  width: 32px;
+  height: 32px;
+}
+
+/* Attack & Hurt State Animations (ready for custom sprites + lively CSS motion) */
+.unit.unit-plant.is-attacking {
+  animation: plantAttackLunge 0.36s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.unit.unit-zombie.is-attacking {
+  animation: zombieAttackBite 0.36s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.unit.is-hurt {
+  animation: unitHurtFlinch 0.35s ease !important;
+}
+@keyframes plantAttackLunge {
+  0%   { transform: scale(1) translateX(0); }
+  30%  { transform: scale(0.88, 1.12) translateX(-4px); }
+  58%  { transform: scale(1.18, 0.9) translateX(9px); filter: brightness(1.3); }
+  100% { transform: scale(1) translateX(0); }
+}
+@keyframes zombieAttackBite {
+  0%   { transform: scaleX(-1) translateX(0); }
+  45%  { transform: scaleX(-1.16) scaleY(0.92) translateX(9px); filter: brightness(1.25); }
+  100% { transform: scaleX(-1) translateX(0); }
+}
+@keyframes unitHurtFlinch {
+  0%, 100% { filter: brightness(1); }
+  35%      { transform: translateX(-6px) rotate(-6deg) scale(0.92); filter: brightness(2.1) sepia(0.4) hue-rotate(-35deg) saturate(2.5); }
+  70%      { transform: translateX(4px) rotate(3deg); }
 }
 
 /* HP bar under unit */
@@ -626,155 +796,189 @@ body {
 }
 
 /* ══════════════════════════════════════════
-       CARD TRAY
+       SEED PACKET CARDS (IN TOP SEED BANK)
     ══════════════════════════════════════════ */
-#card-tray {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 6px 10px 8px;
-  background: rgba(10, 20, 15, 0.72);
-  backdrop-filter: blur(12px);
-  border-top: 1px solid rgba(82, 183, 136, 0.18);
-  flex-wrap: wrap;
-  min-height: 84px;
-}
-
 .plant-card {
-  width: 64px;
-  height: 72px;
-  border-radius: 14px;
+  width: clamp(55px, 4.6vw, 64px);
+  height: 64px;
+  border-radius: 11px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
+  padding-top: 8px;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: all 0.16s ease;
   position: relative;
-  border: 2px solid transparent;
-  background: rgba(45, 106, 79, 0.25);
+  border: 2px solid rgba(82, 183, 136, 0.25);
+  background: linear-gradient(180deg, rgba(48, 108, 78, 0.45), rgba(26, 62, 44, 0.65));
   flex-shrink: 0;
 }
 .plant-card:hover {
-  transform: translateY(-5px) scale(1.06);
+  transform: translateY(-2px) scale(1.04);
+  border-color: rgba(82, 183, 136, 0.65);
 }
 .plant-card.active-card {
   border-color: var(--yellow);
-  background: rgba(255, 209, 102, 0.15);
-  transform: translateY(-8px) scale(1.08);
-  box-shadow: 0 8px 24px rgba(255, 209, 102, 0.3);
+  background: rgba(255, 209, 102, 0.22);
+  transform: translateY(2px) scale(1.05);
+  box-shadow: 0 4px 18px rgba(255, 209, 102, 0.38);
 }
 .plant-card.card-disabled {
   opacity: 0.4;
   cursor: not-allowed;
-  filter: grayscale(0.5);
+  filter: grayscale(0.55);
 }
 .plant-card.card-disabled:hover {
   transform: none;
 }
 .card-emoji {
-  font-size: 1.7rem;
+  font-size: 1.45rem;
   line-height: 1;
 }
 .card-name {
   font-family: "Baloo 2", sans-serif;
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   font-weight: 800;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
   color: var(--t-light);
   text-align: center;
-  line-height: 1.15;
+  line-height: 1.1;
+  max-width: 100%;
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .card-cost {
   position: absolute;
   top: 2px;
-  right: 5px;
+  right: 4px;
   font-family: "Baloo 2", sans-serif;
-  font-size: 0.64rem;
+  font-size: 0.58rem;
   font-weight: 800;
   color: var(--yellow);
+  line-height: 1;
 }
-/* Cooldown overlay */
+/* PvZ Top-Down Seed Packet Recharge Curtain & Countdown */
 .card-cd {
   position: absolute;
   inset: 0;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.55);
+  border-radius: 9px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Londrina Solid", cursive;
-  font-weight: 900;
-  font-size: 1.1rem;
-  color: white;
   opacity: 0;
-  transition: opacity 0.2s;
   pointer-events: none;
+  z-index: 4;
 }
-.plant-card.card-disabled .card-cd {
+.plant-card.on-cooldown .card-cd,
+.zombie-card.on-cooldown .card-cd {
   opacity: 1;
 }
+.card-cd-curtain {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100%;
+  background: linear-gradient(180deg, rgba(8, 12, 16, 0.84), rgba(20, 26, 34, 0.72));
+  border-bottom: 1.5px solid rgba(255, 209, 102, 0.65);
+  transition: height 0.12s linear;
+}
+.card-cd-num {
+  position: relative;
+  z-index: 2;
+  font-family: "Londrina Solid", cursive;
+  font-weight: 900;
+  font-size: 0.96rem;
+  letter-spacing: 0.6px;
+  color: #fff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+}
 
-/* Zombie side tray */
+/* Subtle Recharge Tier Accent on bottom edge of seed packets */
+.plant-card.tier-fast,
+.zombie-card.tier-fast {
+  border-bottom-color: rgba(82, 183, 136, 0.65);
+}
+.plant-card.tier-moderate,
+.zombie-card.tier-moderate {
+  border-bottom-color: rgba(255, 209, 102, 0.55);
+}
+.plant-card.tier-slow,
+.zombie-card.tier-slow {
+  border-bottom-color: rgba(230, 57, 70, 0.6);
+}
+
+/* Flash pulse when a seed packet finishes recharging */
+.card-ready-pop {
+  animation: seedReadyPop 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes seedReadyPop {
+  0%   { box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.85); transform: scale(1); }
+  45%  { box-shadow: 0 0 18px 4px rgba(82, 183, 136, 0.75); transform: scale(1.08); border-color: var(--yellow); }
+  100% { box-shadow: 0 0 0 0 rgba(82, 183, 136, 0); transform: scale(1); }
+}
+
+/* Zombie seed packets */
 .zombie-card {
-  width: 64px;
-  height: 72px;
-  border-radius: 14px;
+  width: clamp(55px, 4.6vw, 64px);
+  height: 64px;
+  border-radius: 11px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
+  padding-top: 8px;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: all 0.16s ease;
   position: relative;
-  border: 2px solid transparent;
-  background: rgba(123, 44, 191, 0.2);
+  border: 2px solid rgba(157, 78, 221, 0.3);
+  background: linear-gradient(180deg, rgba(108, 42, 168, 0.38), rgba(56, 20, 92, 0.62));
   flex-shrink: 0;
 }
 .zombie-card:hover {
-  transform: translateY(-5px) scale(1.06);
+  transform: translateY(-2px) scale(1.04);
+  border-color: #c77dff;
 }
 .zombie-card.active-card {
   border-color: #c77dff;
-  background: rgba(123, 44, 191, 0.3);
-  transform: translateY(-8px) scale(1.08);
-  box-shadow: 0 8px 24px rgba(123, 44, 191, 0.4);
+  background: rgba(123, 44, 191, 0.35);
+  transform: translateY(2px) scale(1.05);
+  box-shadow: 0 4px 18px rgba(123, 44, 191, 0.45);
 }
 .zombie-card.card-disabled {
   opacity: 0.4;
   cursor: not-allowed;
-  filter: grayscale(0.5);
+  filter: grayscale(0.55);
 }
 .zombie-card.card-disabled:hover {
   transform: none;
 }
 
-/* Tray separator */
-.tray-sep {
-  width: 2px;
-  height: 52px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  flex-shrink: 0;
-}
-
-/* Action buttons in tray */
+/* Action buttons in HUD & Game Over */
 .tray-btn {
-  padding: 8px 18px;
-  border-radius: 14px;
+  padding: 5px 14px;
+  border-radius: 11px;
   font-family: "Londrina Solid", cursive;
   font-weight: 900;
-  font-size: 1.04rem;
-  letter-spacing: 1.2px;
+  font-size: 0.92rem;
+  letter-spacing: 1px;
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: all 0.16s ease;
   border: 2px solid;
   flex-shrink: 0;
+  white-space: nowrap;
+}
+#gameover-overlay .tray-btn {
+  padding: 9px 20px;
+  font-size: 1.06rem;
+  border-radius: 14px;
 }
 .btn-end-turn {
   background: linear-gradient(135deg, var(--g-deep), var(--g-mid));
@@ -856,7 +1060,7 @@ body {
 /* ── WHOSE TURN banner ── */
 #turn-banner {
   position: fixed;
-  top: 52px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 200;
@@ -907,8 +1111,8 @@ body {
 /* ── TOAST ── */
 #toast-cont {
   position: fixed;
-  top: 60px;
-  right: 12px;
+  top: 92px;
+  right: 14px;
   z-index: 8000;
   display: flex;
   flex-direction: column;
@@ -1034,10 +1238,13 @@ body[data-board-theme="sunset"] {
     #221512 100%
   );
 }
-body[data-board-theme="sunset"] #hud,
-body[data-board-theme="sunset"] #card-tray {
-  background: rgba(28, 16, 10, 0.78);
-  border-color: rgba(255, 183, 77, 0.28);
+body[data-board-theme="sunset"] #hud {
+  background: rgba(28, 16, 10, 0.85);
+  border-color: rgba(255, 183, 77, 0.3);
+}
+body[data-board-theme="sunset"] #seed-bank {
+  background: linear-gradient(180deg, rgba(78, 46, 22, 0.82), rgba(44, 24, 12, 0.9));
+  border-color: rgba(255, 196, 92, 0.38);
 }
 body[data-board-theme="sunset"] #pvz-stage {
   background: rgba(38, 20, 12, 0.52);
@@ -1059,10 +1266,13 @@ body[data-board-theme="graveyard"] {
     #120c20 100%
   );
 }
-body[data-board-theme="graveyard"] #hud,
-body[data-board-theme="graveyard"] #card-tray {
-  background: rgba(16, 11, 28, 0.8);
-  border-color: rgba(199, 125, 255, 0.28);
+body[data-board-theme="graveyard"] #hud {
+  background: rgba(16, 11, 28, 0.86);
+  border-color: rgba(199, 125, 255, 0.3);
+}
+body[data-board-theme="graveyard"] #seed-bank {
+  background: linear-gradient(180deg, rgba(52, 34, 84, 0.82), rgba(28, 18, 48, 0.9));
+  border-color: rgba(199, 125, 255, 0.36);
 }
 body[data-board-theme="graveyard"] #pvz-stage {
   background: rgba(20, 12, 36, 0.55);
@@ -1084,10 +1294,13 @@ body[data-board-theme="night"] {
     #06121c 100%
   );
 }
-body[data-board-theme="night"] #hud,
-body[data-board-theme="night"] #card-tray {
-  background: rgba(6, 16, 26, 0.82);
-  border-color: rgba(144, 224, 239, 0.28);
+body[data-board-theme="night"] #hud {
+  background: rgba(6, 16, 26, 0.88);
+  border-color: rgba(144, 224, 239, 0.3);
+}
+body[data-board-theme="night"] #seed-bank {
+  background: linear-gradient(180deg, rgba(18, 56, 80, 0.82), rgba(10, 32, 48, 0.9));
+  border-color: rgba(144, 224, 239, 0.34);
 }
 body[data-board-theme="night"] #pvz-stage {
   background: rgba(6, 18, 30, 0.55);
@@ -1145,7 +1358,7 @@ body[data-card-frame="skin_plant_gold"] .zombie-card:not(.active-card) {
     ══════════════════════════════════════════ */
 #pvp-emote-layer {
   position: fixed;
-  top: 58px;
+  top: 90px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7500;
@@ -1202,54 +1415,53 @@ body[data-card-frame="skin_plant_gold"] .zombie-card:not(.active-card) {
 }
 
 #pvp-chat-dock {
-  position: fixed;
-  right: 16px;
-  bottom: 22px;
-  z-index: 6500;
+  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+  align-items: center;
 }
 #pvp-chat-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 15px;
-  border-radius: 999px;
-  background: rgba(16, 30, 24, 0.9);
-  backdrop-filter: blur(12px);
-  border: 2px solid rgba(82, 183, 136, 0.45);
+  position: relative;
+  width: 30px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(82, 183, 136, 0.42);
   color: var(--t-light);
-  font-family: "Londrina Solid", cursive;
-  font-weight: 900;
-  font-size: 0.98rem;
-  letter-spacing: 1.1px;
+  font-size: 0.86rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  transition: all 0.16s ease;
+  transition: all 0.15s ease;
 }
 #pvp-chat-toggle:hover {
-  transform: translateY(-2px) scale(1.03);
+  background: rgba(82, 183, 136, 0.2);
   border-color: var(--yellow);
 }
 #pvp-chat-unread {
-  padding: 1px 7px;
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  padding: 0 5px;
   border-radius: 999px;
   background: var(--red);
   color: #fff;
   font-family: "Baloo 2", sans-serif;
-  font-size: 0.72rem;
+  font-size: 0.64rem;
   font-weight: 800;
-  line-height: 1.3;
-  box-shadow: 0 0 10px rgba(230, 57, 70, 0.7);
+  line-height: 1.35;
+  box-shadow: 0 0 8px rgba(230, 57, 70, 0.8);
 }
 
 #pvp-chat-panel {
+  position: fixed;
+  top: 90px;
+  right: 14px;
+  z-index: 7800;
   width: 296px;
-  background: rgba(16, 26, 36, 0.94);
+  background: rgba(16, 26, 36, 0.95);
   backdrop-filter: blur(16px);
-  border: 1.5px solid rgba(82, 183, 136, 0.35);
+  border: 1.5px solid rgba(82, 183, 136, 0.38);
   border-radius: 18px;
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
   overflow: hidden;

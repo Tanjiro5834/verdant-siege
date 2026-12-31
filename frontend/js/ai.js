@@ -91,6 +91,8 @@ const AI = (() => {
     difficulty:   null,
     preset:       null,
     tickInterval: null,
+    cdInterval:   null,
+    cooldownUntil:{},      // { [plantId]: { until: ms, totalMs: ms, readyNotified: bool } }
     sunInterval:  null,
     tickCount:    0,
     wave:         1,
@@ -99,6 +101,7 @@ const AI = (() => {
     zombiesToSpawn:    [],   // queue of zombie keys to spawn
     spawnQueue:        [],
     waveClearing:      false,
+    shovelMode:        false,
     gameOver:          false,
     baseHp:            30,
     maxBaseHp:         30,
@@ -118,12 +121,42 @@ const AI = (() => {
     // Patch board.js to disable turn system
     patchBoardJS();
 
-    // Show difficulty modal on load
+    // Show difficulty modal & wire top Seed Bank shovel button on load
     document.addEventListener('DOMContentLoaded', () => {
+      const zc = document.getElementById('zombie-cards');
+      if (zc) zc.style.display = 'none';
+      const sb = document.getElementById('shovel-btn');
+      if (sb) {
+        sb.style.display = 'flex';
+        sb.onclick = () => toggleAIShovel();
+      }
       injectDifficultyModal();
       injectAIStyles();
       showDifficultyModal();
     });
+  }
+
+  function setAIShovelMode(on) {
+    ai.shovelMode = Boolean(on);
+    document.querySelectorAll('.cell.shovel-target').forEach(el => el.classList.remove('shovel-target'));
+    if (ai.shovelMode) {
+      state.selectedCard = null;
+      clearCardHighlight();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (state.board[r][c]?.type === 'plant') getCell(r, c)?.classList.add('shovel-target');
+        }
+      }
+    }
+    const sb = document.getElementById('shovel-btn');
+    if (sb) sb.classList.toggle('active-shovel', ai.shovelMode);
+  }
+
+  function toggleAIShovel() {
+    if (!ai.active || ai.gameOver) return;
+    window.SFX?.play('click');
+    setAIShovelMode(!ai.shovelMode);
+    if (ai.shovelMode) gToast('ti', '🪏 Click a plant to dig up (50% ☀️ refund)');
   }
 
   // ── PATCH BOARD.JS ────────────────────────────────────────────
@@ -159,14 +192,44 @@ const AI = (() => {
       if (!unit || unit.type !== 'plant') return;
       removeUnit(r, c);
       window.SFX?.play('shovel');
+      setAIShovelMode(false);
       state.sun += Math.floor(unit.def.cost * 0.5);
       updateCounters();
       gToast('ts', `🌿 Shoveled — +${Math.floor(unit.def.cost * 0.5)} ☀️`);
     };
 
-    // Cell click: plant placement only (no zombie cards in single player)
+    // Cell click: shovel mode OR plant placement
+    const origSelectCard = window.selectCard;
+    window.selectCard = function(side, id) {
+      if (ai.active && side === 'plant') {
+        const rem = getAICooldownLeftMs(id);
+        if (rem > 0) {
+          window.SFX?.play('invalid');
+          const def = PLANTS[id];
+          gToast('ti', `⏳ ${def?.name || 'Plant'} recharging — ${(rem / 1000).toFixed(1)}s!`);
+          return;
+        }
+      }
+      ai.shovelMode = false;
+      origSelectCard?.(side, id);
+    };
+
+    const origUpdateCardStates = window.updateCardStates;
+    window.updateCardStates = function() {
+      if (!ai.active) { origUpdateCardStates?.(); return; }
+      refreshAICooldownUI();
+    };
+
     window.onCellClick = function(r, c) {
       if (!ai.active || ai.gameOver) return;
+      if (ai.shovelMode) {
+        if (state.board[r][c]?.type === 'plant') {
+          window.onCellRightClick(r, c);
+        } else {
+          setAIShovelMode(false);
+        }
+        return;
+      }
       if (!state.selectedCard) return;
 
       const { side, id } = state.selectedCard;
@@ -182,11 +245,18 @@ const AI = (() => {
 
       if (c > 3) { flashInvalid(r, c); gToast('te', '🌿 Plants go on the left side!'); return; }
       if (occupied) { flashInvalid(r, c); gToast('te', '⚠️ Cell already occupied!'); return; }
-      if (state.sun < def.cost) { gToast('te', '☀️ Not enough sun!'); return; }
+      const cdRem = getAICooldownLeftMs(id);
+      if (cdRem > 0) {
+        window.SFX?.play('invalid');
+        gToast('ti', `⏳ ${def.name} recharging — ${(cdRem / 1000).toFixed(1)}s!`);
+        return;
+      }
+      if (state.sun < def.cost) { window.SFX?.play('invalid'); gToast('te', '☀️ Not enough sun!'); return; }
 
       placeUnit(r, c, 'plant', def);
       window.SFX?.play('placePlant');
       state.sun -= def.cost;
+      startAICooldown(id, def.cdSec ?? 8);
       updateCounters();
       clearCardHighlight();
       state.selectedCard = null;
@@ -212,6 +282,8 @@ const AI = (() => {
     ai.wave       = 1;
     ai.baseHp     = 30;
     ai.waveClearing = false;
+    ai.cooldownUntil = {};
+    clearInterval(ai.cdInterval);
 
     // Reset board state
     state = initState();
@@ -252,6 +324,7 @@ const AI = (() => {
     window.triggerGameOver = function(result) {
       ai.gameOver = true;
       clearInterval(ai.tickInterval);
+      clearInterval(ai.cdInterval);
       saveMatchResult(result === 'win' ? 'win' : 'loss');
       const sub = document.getElementById('go-sub');
       if (sub) {
@@ -266,6 +339,10 @@ const AI = (() => {
 
     // Start sun drops
     startSunDrops();
+
+    // Start 100ms smooth seed-packet cooldown ticker
+    ai.cdInterval = setInterval(refreshAICooldownUI, 100);
+    refreshAICooldownUI();
 
     // Start game tick
     ai.tickInterval = setInterval(gameTick, ai.preset.tick);
@@ -299,10 +376,68 @@ const AI = (() => {
     checkWaveComplete();
     checkGameOver();
 
-    // Re-render
-    renderBoard();
+    // Re-render: preserve active attack/hurt animations on living cells
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const cellUnitEl = getCell(r, c)?.querySelector('.unit');
+        if (cellUnitEl && (cellUnitEl.classList.contains('is-attacking') || cellUnitEl.classList.contains('is-hurt'))) {
+          continue;
+        }
+        renderCell(r, c);
+      }
+    }
     updateCounters();
     updateBaseHpBar();
+  }
+
+  // ── SEED PACKET COOLDOWN HELPERS (REAL-TIME VS AI) ────────────
+  function startAICooldown(plantId, cdSec) {
+    const totalMs = Math.max(500, Number(cdSec || 8) * 1000);
+    ai.cooldownUntil[plantId] = {
+      until:    performance.now() + totalMs,
+      totalMs,
+      wasActive: true,
+    };
+    refreshAICooldownUI();
+  }
+
+  function getAICooldownLeftMs(plantId) {
+    const entry = ai.cooldownUntil[plantId];
+    if (!entry) return 0;
+    const rem = entry.until - performance.now();
+    return rem > 0 ? rem : 0;
+  }
+
+  function refreshAICooldownUI() {
+    if (!ai.active) return;
+    const now = performance.now();
+
+    Object.values(PLANTS).forEach(p => {
+      const el = document.getElementById(`pcard-${p.id}`);
+      if (!el) return;
+
+      const entry = ai.cooldownUntil[p.id];
+      const remMs = entry ? Math.max(0, entry.until - now) : 0;
+      const onCd  = remMs > 0;
+      let justReady = false;
+
+      if (entry && !onCd && entry.wasActive) {
+        entry.wasActive = false;
+        delete ai.cooldownUntil[p.id];
+        justReady = true;
+      }
+
+      const remSec = remMs / 1000;
+      const label  = onCd ? (remSec >= 10 ? `${Math.ceil(remSec)}s` : `${remSec.toFixed(1)}s`) : '';
+      const pct    = onCd && entry ? (remMs / entry.totalMs) * 100 : 0;
+
+      if (typeof paintCardCooldown === 'function') {
+        paintCardCooldown(`pcard-${p.id}`, { active: onCd, pct, label, justReady });
+      }
+
+      const canAfford = state.sun >= p.cost;
+      el.classList.toggle('card-disabled', onCd || !canAfford);
+    });
   }
 
   // ── SUNFLOWER TICK ────────────────────────────────────────────
@@ -356,6 +491,7 @@ const AI = (() => {
       const hitMs        = Math.max(130, Math.min(320, dist * 38));
 
       window.SFX?.play(isSlow ? 'shootSnow' : 'shootPea');
+      if (typeof triggerUnitAnim === 'function') triggerUnitAnim(r, c, 'attack');
       fireProjectileVisual(r, c, tc, plant.def.proj, hitMs / 1000);
 
       setTimeout(() => {
@@ -375,7 +511,10 @@ const AI = (() => {
         window.SFX?.play('hit');
         floatDmgAt(r, hitCol, dmg, isSlow ? '#90e0ef' : '#52b788');
         if (targetZombie.hp <= 0) killUnit(r, hitCol);
-        else renderCell(r, hitCol);
+        else {
+          renderCell(r, hitCol);
+          if (typeof triggerUnitAnim === 'function') triggerUnitAnim(r, hitCol, 'hurt');
+        }
       }, hitMs);
 
       return true;
@@ -416,12 +555,14 @@ const AI = (() => {
         // Zombie attacks plant
         target.hp -= zombie.def.atk;
         window.SFX?.play('zombieBite');
+        if (typeof triggerUnitAnim === 'function') triggerUnitAnim(r, c, 'attack');
         floatDmgAt(r, nc, zombie.def.atk, '#ff6b78');
 
         if (target.hp <= 0) {
           killUnit(r, nc);
         } else {
           renderCell(r, nc);
+          if (typeof triggerUnitAnim === 'function') triggerUnitAnim(r, nc, 'hurt');
         }
       }
     }
@@ -658,7 +799,7 @@ const AI = (() => {
     const fallDist = 180 + Math.random() * 200;
     const dur      = 3 + Math.random() * 2;
     el.style.left = x + 'px';
-    el.style.top  = '60px';
+    el.style.top  = '90px';
     el.style.setProperty('--fall-dist', fallDist + 'px');
     el.style.setProperty('--fall-dur',  dur + 's');
     el.addEventListener('click', () => {
@@ -696,6 +837,8 @@ const AI = (() => {
   // ── RESTART ───────────────────────────────────────────────────
   window.restartGame = function() {
     clearInterval(ai.tickInterval);
+    clearInterval(ai.cdInterval);
+    ai.cooldownUntil = {};
     ai.active   = false;
     ai.gameOver = false;
     document.getElementById('gameover-overlay').classList.remove('show');

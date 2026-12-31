@@ -35,6 +35,7 @@ const Game = (() => {
     maxWaves:        5,
     waveQuota:       3,
     waveDeployed:    0,
+    cooldowns:       {},    // { [unitKey]: { turns_left, total_turns } }
     timeLeft:        30,
     turnLimit:       30,
     uiTimer:         null,
@@ -141,21 +142,21 @@ const Game = (() => {
     const playersBar = document.getElementById('pvp-players-bar');
     if (playersBar) playersBar.style.display = 'flex';
 
-    // Show only your side's card tray so enemy cards don't clutter the UI
+    // Show only your side's seed packets inside the top Seed Bank
     const plantTray  = document.getElementById('plant-cards');
     const zombieTray = document.getElementById('zombie-cards');
-    const sepLeft    = document.getElementById('tray-sep-left');
-    const sepRight   = document.getElementById('tray-sep-right');
+    const seedBank   = document.getElementById('seed-bank');
 
     if (plantTray)  plantTray.style.display  = isPlants ? 'flex' : 'none';
     if (zombieTray) zombieTray.style.display = isPlants ? 'none' : 'flex';
-    if (sepLeft)    sepLeft.style.display    = isPlants ? 'block' : 'none';
-    if (sepRight)   sepRight.style.display   = isPlants ? 'none' : 'block';
+    if (seedBank && !isPlants) {
+      seedBank.style.borderColor = 'rgba(199, 125, 255, 0.36)';
+    }
 
-    // Shovel button for plant players
+    // Shovel slot attached to right end of Plant Seed Bank
     const shovelBtn = document.getElementById('shovel-btn');
     if (shovelBtn) {
-      shovelBtn.style.display = isPlants ? 'inline-block' : 'none';
+      shovelBtn.style.display = isPlants ? 'flex' : 'none';
       shovelBtn.onclick = () => toggleShovelMode();
     }
 
@@ -191,7 +192,10 @@ const Game = (() => {
       const def = (s.side === 'plants' ? PLANTS : ZOMBIES)[key];
       if (!def) continue;
       Object.assign(def, { cost: s.cost, hp: s.hp, atk: s.atk, range: s.range });
-      if (s.speed !== undefined && s.side === 'zombies') def.speed = s.speed;
+      if (s.speed  !== undefined && s.side === 'zombies') def.speed = s.speed;
+      if (s.cdSec  !== undefined) def.cdSec  = s.cdSec;
+      if (s.pvpCd  !== undefined) def.pvpCd  = s.pvpCd;
+      if (s.cdTier !== undefined) def.cdTier = s.cdTier;
       if (s.sunGen !== undefined) def.sunGen = s.sunGen;
       if (s.slow   !== undefined) def.slow   = s.slow;
       if (s.splash !== undefined) def.splash = s.splash;
@@ -201,6 +205,12 @@ const Game = (() => {
   }
 
   function decorateCardTooltips() {
+    const tierTxt = (d) => {
+      if (!d.pvpCd) return 'Instant recharge';
+      if (d.pvpCd === 1) return 'Fast (1/turn)';
+      if (d.pvpCd === 2) return 'Moderate (2 turns)';
+      return `Slow (${d.pvpCd} turns)`;
+    };
     Object.values(PLANTS).forEach(p => {
       const el = document.getElementById(`pcard-${p.id}`);
       if (!el) return;
@@ -208,12 +218,12 @@ const Game = (() => {
       if (p.sunGen) traits.push(`+${p.sunGen}☀️/turn`);
       if (p.slow)   traits.push('Chills zombies ❄️');
       if (p.splash) traits.push('3×3 Splash 💥');
-      el.title = `${p.name} · Cost ${p.cost}☀️ · HP ${p.hp} · ATK ${p.atk}${p.range ? ` · RNG ${p.range}` : ''}${traits.length ? ` · ${traits.join(', ')}` : ''}`;
+      el.title = `${p.name} · Cost ${p.cost}☀️ · HP ${p.hp} · ATK ${p.atk}${p.range ? ` · RNG ${p.range}` : ''} · ${tierTxt(p)}${traits.length ? ` · ${traits.join(', ')}` : ''}`;
     });
     Object.values(ZOMBIES).forEach(z => {
       const el = document.getElementById(`zcard-${z.id}`);
       if (!el) return;
-      el.title = `${z.name} · Cost ${z.cost}💀 · HP ${z.hp} · ATK ${z.atk} · SPD ${z.speed}`;
+      el.title = `${z.name} · Cost ${z.cost}💀 · HP ${z.hp} · ATK ${z.atk} · SPD ${z.speed} · ${tierTxt(z)}`;
     });
   }
 
@@ -405,6 +415,9 @@ const Game = (() => {
     ctx.maxWaves     = data.max_waves ?? ctx.maxWaves;
     ctx.waveQuota    = data.wave_quota ?? ctx.waveQuota;
     ctx.waveDeployed = data.wave_deployed ?? ctx.waveDeployed;
+    if (data.cooldowns && typeof data.cooldowns === 'object') {
+      ctx.cooldowns = data.cooldowns;
+    }
 
     // Keep board.js state.turn strictly synchronized so card/cell helpers agree!
     state.turn = data.current_turn === 'plants' ? 'plant' : 'zombie';
@@ -616,9 +629,6 @@ const Game = (() => {
 
   function setShovelMode(on) {
     ctx.shovelMode = Boolean(on);
-    const btn = document.getElementById('shovel-btn');
-    if (btn) btn.classList.toggle('active-shovel', ctx.shovelMode);
-
     document.querySelectorAll('.cell.shovel-target').forEach(el => el.classList.remove('shovel-target'));
 
     if (ctx.shovelMode) {
@@ -626,6 +636,9 @@ const Game = (() => {
       clearCardHighlight();
       highlightShovelTargets();
     }
+
+    const btn = document.getElementById('shovel-btn');
+    if (btn) btn.classList.toggle('active-shovel', ctx.shovelMode);
   }
 
   function highlightShovelTargets() {
@@ -717,6 +730,13 @@ const Game = (() => {
       const resource = side === 'plant' ? state.sun : state.brain;
       if (!def) return;
 
+      const cdInfo = ctx.cooldowns?.[id];
+      if (cdInfo && cdInfo.turns_left > 0) {
+        window.SFX?.play('invalid');
+        gToast('ti', `⏳ ${def.name} recharging (${cdInfo.turns_left} turn${cdInfo.turns_left === 1 ? '' : 's'} left)!`);
+        return;
+      }
+
       if (resource < def.cost) {
         window.SFX?.play('invalid');
         gToast('te', `Not enough ${side === 'plant' ? '☀️ Sun' : '💀 Brains'}!`);
@@ -769,11 +789,19 @@ const Game = (() => {
         return;
       }
 
-      const before = { sun: state.sun, brain: state.brain, deployed: ctx.waveDeployed };
+      const before = {
+        sun:       state.sun,
+        brain:     state.brain,
+        deployed:  ctx.waveDeployed,
+        cooldowns: { ...ctx.cooldowns },
+      };
 
       // Optimistic render (without triggering board.js offline cherrySplash!)
       placeUnit(r, c, side, def);
       window.SFX?.play(side === 'plant' ? 'placePlant' : 'placeZombie');
+      if ((def.pvpCd ?? 0) > 0) {
+        ctx.cooldowns[id] = { turns_left: def.pvpCd, total_turns: def.pvpCd };
+      }
       if (side === 'plant') state.sun -= def.cost;
       else {
         state.brain -= def.cost;
@@ -796,6 +824,7 @@ const Game = (() => {
         state.sun        = before.sun;
         state.brain      = before.brain;
         ctx.waveDeployed = before.deployed;
+        ctx.cooldowns    = before.cooldowns;
         updateCounters();
         updateCardStates();
       }
@@ -869,13 +898,31 @@ const Game = (() => {
       Object.values(PLANTS).forEach(p => {
         const el = document.getElementById(`pcard-${p.id}`);
         if (!el) return;
-        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'plant' || state.sun < p.cost);
+        const cd   = mySide === 'plant' ? ctx.cooldowns?.[p.id] : null;
+        const onCd = Boolean(cd && cd.turns_left > 0);
+        if (typeof paintCardCooldown === 'function') {
+          paintCardCooldown(`pcard-${p.id}`, {
+            active: onCd,
+            pct:    onCd ? (cd.turns_left / Math.max(1, cd.total_turns || p.pvpCd || 1)) * 100 : 0,
+            label:  onCd ? `${cd.turns_left}T` : '',
+          });
+        }
+        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'plant' || onCd || state.sun < p.cost);
       });
 
       Object.values(ZOMBIES).forEach(z => {
         const el = document.getElementById(`zcard-${z.id}`);
         if (!el) return;
-        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'zombie' || quotaFull || state.brain < z.cost);
+        const cd   = mySide === 'zombie' ? ctx.cooldowns?.[z.id] : null;
+        const onCd = Boolean(cd && cd.turns_left > 0);
+        if (typeof paintCardCooldown === 'function') {
+          paintCardCooldown(`zcard-${z.id}`, {
+            active: onCd,
+            pct:    onCd ? (cd.turns_left / Math.max(1, cd.total_turns || z.pvpCd || 1)) * 100 : 0,
+            label:  onCd ? `${cd.turns_left}T` : '',
+          });
+        }
+        el.classList.toggle('card-disabled', !ctx.myTurn || mySide !== 'zombie' || quotaFull || onCd || state.brain < z.cost);
       });
     };
   }
@@ -891,11 +938,17 @@ const Game = (() => {
           const plantDef = PLANTS[entry.from?.unit];
           const proj     = plantDef?.proj;
           window.SFX?.play(plantDef?.slow ? 'shootSnow' : 'shootPea');
+          if (entry.from && typeof triggerUnitAnim === 'function') {
+            triggerUnitAnim(entry.from.row, entry.from.col, 'attack');
+          }
           if (proj && entry.from && entry.to) {
             spawnProjectileBetween(entry.from.row, entry.from.col, entry.to.row, entry.to.col, proj);
           }
           setTimeout(() => {
             window.SFX?.play('hit');
+            if (entry.to && typeof triggerUnitAnim === 'function') {
+              triggerUnitAnim(entry.to.row, entry.to.col, 'hurt');
+            }
             flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#52b788');
           }, proj ? 220 : 0);
         }, delay);
@@ -911,6 +964,12 @@ const Game = (() => {
         step++;
         setTimeout(() => {
           window.SFX?.play('zombieBite');
+          if (entry.from && typeof triggerUnitAnim === 'function') {
+            triggerUnitAnim(entry.from.row, entry.from.col, 'attack');
+          }
+          if (entry.to && typeof triggerUnitAnim === 'function') {
+            triggerUnitAnim(entry.to.row, entry.to.col, 'hurt');
+          }
           flashCellAndFloat(entry.to.row, entry.to.col, `-${entry.damage}`, '#ff6b78');
         }, delay);
       } else if (entry.type === 'base_damage') {
